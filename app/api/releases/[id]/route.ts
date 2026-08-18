@@ -1,0 +1,78 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { dataStore } from '@/lib/db/data-store';
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const release = dataStore.getReleaseById(id);
+    if (!release) {
+      return NextResponse.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({ success: true, data: release });
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, error: { code: 'SERVER_ERROR', message: 'Failed to retrieve release' } },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const body = await req.json();
+    const updated = dataStore.updateRelease(id, body);
+    if (!updated) {
+      return NextResponse.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({
+      success: true,
+      data: updated,
+      message: `Release ${updated.releaseId} updated successfully`,
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, error: { code: 'SERVER_ERROR', message: 'Failed to update release' } },
+      { status: 500 }
+    );
+  }
+}
+
+export const PUT = PATCH;
+
+export async function DELETE(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const deleted = dataStore.deleteRelease(id);
+    if (!deleted) {
+      return NextResponse.json(
+        { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
+        { status: 404 }
+      );
+    }
+    return NextResponse.json({
+      success: true,
+      message: 'Release deleted successfully',
+    });
+  } catch (error) {
+    return NextResponse.json(
+      { success: false, error: { code: 'SERVER_ERROR', message: 'Failed to delete release' } },
+      { status: 500 }
+    );
+  }
+}
