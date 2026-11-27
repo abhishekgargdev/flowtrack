@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="128" fill="#090d16" />
+  <defs>
+    <linearGradient id="flowGrad" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0ea5e9" />
+      <stop offset="50%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#10b981" />
+    </linearGradient>
+  </defs>
+  <!-- Flow paths and checkpoints -->
+  <path d="M128 384C128 384 176 384 224 336C272 288 272 224 320 176C368 128 416 128 416 128" stroke="url(#flowGrad)" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 128C128 128 224 128 272 176C320 224 320 288 368 336C416 384 416 384 416 384" stroke="url(#flowGrad)" stroke-width="24" stroke-opacity="0.4" stroke-linecap="round" stroke-linejoin="round"/>
+  
+  <!-- Checkpoint Nodes -->
+  <circle cx="128" cy="384" r="28" fill="#0ea5e9" stroke="#ffffff" stroke-width="8"/>
+  <circle cx="272" cy="256" r="24" fill="#6366f1" stroke="#ffffff" stroke-width="8"/>
+  <circle cx="416" cy="128" r="32" fill="#10b981" stroke="#ffffff" stroke-width="8"/>
+  <path d="M404 128L412 136L428 120" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
