@@ -22,11 +22,11 @@ export default function NotFound() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-3">
           <Link
-            href="/dashboard"
+            href="/login"
             className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white text-xs font-semibold hover:opacity-90"
           >
             <Home className="w-3.5 h-3.5" />
-            <span>Go to Dashboard</span>
+            <span>Sign In</span>
           </Link>
           <Link
             href="/"

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
 import { StoryStatus, Priority, HealthStatus } from '@/types';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { searchParams } = new URL(req.url);
     const status = (searchParams.get('status') as StoryStatus) || undefined;
     const priority = (searchParams.get('priority') as Priority) || undefined;
@@ -12,7 +16,7 @@ export async function GET(req: NextRequest) {
     const releaseId = searchParams.get('releaseId') || undefined;
     const search = searchParams.get('search') || undefined;
 
-    const stories = await dataStore.getStories({ status, priority, health, teamId, releaseId, search });
+    const stories = await dataStore.getStories(session.userId, { status, priority, health, teamId, releaseId, search });
     return NextResponse.json({
       success: true,
       data: stories,
@@ -28,6 +32,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.title || body.title.trim().length < 3) {
       return NextResponse.json(
@@ -42,7 +49,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const story = await dataStore.createStory(body);
+    const story = await dataStore.createStory(session.userId, body);
     return NextResponse.json(
       {
         success: true,

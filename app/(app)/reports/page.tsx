@@ -1,11 +1,18 @@
 import React from 'react';
+import { redirect } from 'next/navigation';
 import { dataStore } from '@/lib/db/data-store';
-import { BarChart3, CheckCircle2, Clock, AlertTriangle, Layers } from 'lucide-react';
+import { BarChart3 } from 'lucide-react';
+import { getSessionUser } from '@/lib/auth-server';
 
 export const dynamic = 'force-dynamic';
 
 export default async function ReportsPage() {
-  const reports = await dataStore.getReportsData();
+  const session = await getSessionUser();
+  if (!session) {
+    redirect('/login');
+  }
+
+  const reports = await dataStore.getReportsData(session.userId);
   const maxStageCount = Math.max(1, ...reports.stageDistribution.map((s) => s.count));
 
   return (

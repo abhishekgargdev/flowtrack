@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const team = await dataStore.getTeamById(id);
+    const team = await dataStore.getTeamById(session.userId, id);
     if (!team) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },
@@ -28,9 +32,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
     const body = await request.json();
-    const updated = await dataStore.updateTeam(id, body);
+    const updated = await dataStore.updateTeam(session.userId, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },
@@ -57,8 +64,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const deleted = await dataStore.deleteTeam(id);
+    const deleted = await dataStore.deleteTeam(session.userId, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },

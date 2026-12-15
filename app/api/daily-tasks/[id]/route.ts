@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
 import { calculateDayOverview } from '@/lib/calculations';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const task = await dataStore.getDailyTaskById(id);
+    const task = await dataStore.getDailyTaskById(session.userId, id);
     if (!task) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -29,9 +33,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
     const body = await req.json();
-    const updated = await dataStore.updateDailyTask(id, body);
+    const updated = await dataStore.updateDailyTask(session.userId, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -39,7 +46,7 @@ export async function PATCH(
       );
     }
 
-    const allTasks = await dataStore.getDailyTasks(updated.date);
+    const allTasks = await dataStore.getDailyTasks(session.userId, updated.date);
     const overview = calculateDayOverview(allTasks);
 
     return NextResponse.json({
@@ -63,10 +70,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const task = await dataStore.getDailyTaskById(id);
+    const task = await dataStore.getDailyTaskById(session.userId, id);
     const date = task?.date;
-    const deleted = await dataStore.deleteDailyTask(id);
+    const deleted = await dataStore.deleteDailyTask(session.userId, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -74,7 +84,7 @@ export async function DELETE(
       );
     }
 
-    const allTasks = await dataStore.getDailyTasks(date);
+    const allTasks = await dataStore.getDailyTasks(session.userId, date);
     const overview = calculateDayOverview(allTasks);
 
     return NextResponse.json({

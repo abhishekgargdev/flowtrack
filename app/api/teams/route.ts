@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const teams = await dataStore.getTeams();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const teams = await dataStore.getTeams(session.userId);
     return NextResponse.json({ success: true, data: teams });
   } catch (error) {
     return NextResponse.json(
@@ -15,6 +19,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.name || !body.code || !body.lead) {
       return NextResponse.json(
@@ -29,7 +36,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const newTeam = await dataStore.createTeam({
+    const newTeam = await dataStore.createTeam(session.userId, {
       name: body.name.trim(),
       code: body.code.trim().toUpperCase(),
       lead: body.lead.trim(),

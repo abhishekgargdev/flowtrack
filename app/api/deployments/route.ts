@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const deployments = await dataStore.getDeployments();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const deployments = await dataStore.getDeployments(session.userId);
     return NextResponse.json({ success: true, data: deployments });
   } catch (error) {
     return NextResponse.json(
@@ -15,6 +19,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.environmentCode || !body.version) {
       return NextResponse.json(
@@ -22,7 +29,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const record = await dataStore.createDeployment(body);
+    const record = await dataStore.createDeployment(session.userId, body);
     return NextResponse.json(
       { success: true, data: record, message: `Deployment to ${record.environmentCode} recorded successfully` },
       { status: 201 }

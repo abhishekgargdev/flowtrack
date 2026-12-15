@@ -2,14 +2,13 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useNavigation } from '@/components/layout/navigation-context';
 import {
   LayoutDashboard,
   SunMedium,
   Briefcase,
   Layers,
-  Users2,
   Zap,
   Tag,
   Server,
@@ -20,12 +19,20 @@ import {
   FileCode,
   Users,
   Settings,
-  Menu,
   X,
   ChevronRight,
   GitBranch,
   Milestone,
+  LogOut,
 } from 'lucide-react';
+
+interface SidebarProps {
+  user?: {
+    name: string;
+    email: string;
+    role: string;
+  };
+}
 
 const NAV_ITEMS = [
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
@@ -45,11 +52,21 @@ const NAV_ITEMS = [
   { label: 'Settings', href: '/settings', icon: Settings },
 ];
 
-function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; pathname: string }) {
+function NavContent({
+  onCloseMobile,
+  pathname,
+  user,
+}: {
+  onCloseMobile?: () => void;
+  pathname: string;
+  user?: SidebarProps['user'];
+}) {
+  const router = useRouter();
   const [pipelineStats, setPipelineStats] = useState<{ completionRate: number; totalStories: number }>({
     completionRate: 0,
     totalStories: 0,
   });
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     fetch('/api/reports')
@@ -64,6 +81,17 @@ function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; p
       })
       .catch(() => {});
   }, [pathname]);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      if (onCloseMobile) onCloseMobile();
+      router.push('/login');
+      router.refresh();
+    }
+  };
 
   return (
     <div className="flex flex-col h-full bg-surface border-r border-subtle">
@@ -122,7 +150,7 @@ function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; p
                   </span>
                 )}
                 {item.highlightDot && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Manage Teams" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="Delivery Stages" />
                 )}
                 {isActive && <ChevronRight className="w-3.5 h-3.5 text-brand" />}
               </div>
@@ -132,7 +160,7 @@ function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; p
       </nav>
 
       {/* Sidebar Footer */}
-      <div className="p-3 border-t border-subtle bg-surface-subtle/50">
+      <div className="p-3 border-t border-subtle bg-surface-subtle/50 space-y-2.5">
         <div className="p-2.5 rounded-lg border border-subtle bg-surface">
           <div className="flex items-center justify-between text-[11px] mb-1">
             <span className="text-secondary-color">Delivery Stage</span>
@@ -146,12 +174,21 @@ function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; p
             <span className="tabular-nums font-mono">{pipelineStats.completionRate}%</span>
           </div>
         </div>
+
+        <button
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="w-full flex items-center justify-between px-3 py-2 rounded-lg border border-subtle bg-surface hover:bg-rose-500/10 hover:border-rose-500/30 hover:text-rose-400 text-secondary-color text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+        >
+          <span className="truncate">{user?.name ? `Sign out (${user.name})` : 'Logout'}</span>
+          <LogOut className="w-3.5 h-3.5 shrink-0" />
+        </button>
       </div>
     </div>
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ user }: SidebarProps) {
   const pathname = usePathname();
   const { isMobileNavOpen, closeMobileNav } = useNavigation();
 
@@ -159,10 +196,10 @@ export function Sidebar() {
     <>
       {/* Desktop Sidebar */}
       <aside className="hidden md:flex flex-col w-64 shrink-0 h-screen sticky top-0 z-30">
-        <NavContent pathname={pathname} />
+        <NavContent pathname={pathname} user={user} />
       </aside>
 
-      {/* Mobile Drawer (Controlled via unified Topbar button) */}
+      {/* Mobile Drawer */}
       {isMobileNavOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex animate-in fade-in duration-200">
           <div
@@ -171,7 +208,7 @@ export function Sidebar() {
             aria-label="Close menu backdrop"
           />
           <div className="relative w-72 max-w-[85vw] h-full z-10 animate-in slide-in-from-left duration-200 shadow-2xl">
-            <NavContent onCloseMobile={closeMobileNav} pathname={pathname} />
+            <NavContent onCloseMobile={closeMobileNav} pathname={pathname} user={user} />
           </div>
         </div>
       )}

@@ -39,10 +39,10 @@ export default function WelcomePage() {
 
         <div className="space-y-3 pt-2">
           <Link
-            href="/dashboard"
+            href="/signup"
             className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-brand text-white font-semibold text-sm shadow-md hover:opacity-95 transition-opacity"
           >
-            <span>Continue to FlowTrack</span>
+            <span>Create Account</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
 

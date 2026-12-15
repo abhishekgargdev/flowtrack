@@ -2,19 +2,37 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Search, Plus, Palette, Bell, Command, User, Check, GitPullRequest, Menu, GitBranch } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { Search, Plus, Palette, Command, Menu, GitBranch, LogOut } from 'lucide-react';
 import { useTheme } from '@/components/theme/theme-context';
 import { useNavigation } from '@/components/layout/navigation-context';
 import { CommandPalette } from '@/components/shared/command-palette';
 import { QuickCreateModal } from '@/components/shared/quick-create-modal';
 import { PWAInstallButton } from '@/components/pwa/pwa-install-button';
 
-export function Topbar() {
+interface TopbarProps {
+  user?: {
+    name: string;
+    email: string;
+    role: string;
+  };
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'FT';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function Topbar({ user }: TopbarProps) {
+  const router = useRouter();
   const { themeConfig, setIsThemeModalOpen } = useTheme();
   const { toggleMobileNav } = useNavigation();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
   const [envStatusLabel, setEnvStatusLabel] = useState('Checking...');
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     fetch('/api/environments')
@@ -32,6 +50,20 @@ export function Topbar() {
       })
       .catch(() => setEnvStatusLabel('Offline'));
   }, []);
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      router.push('/login');
+      router.refresh();
+    }
+  };
+
+  const displayName = user?.name || 'Workspace';
+  const displayRole = user?.role || 'Delivery Lead';
+  const initials = getInitials(displayName);
 
   return (
     <>
@@ -71,24 +103,21 @@ export function Topbar() {
           </button>
         </div>
 
-        {/* Right: Actions, Theme, and Profile */}
-        <div className="flex items-center gap-2.5">
-          {/* PWA Install Button */}
+        {/* Right: Actions, Theme, Profile & Logout */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
           <PWAInstallButton variant="compact" />
 
-          {/* Quick Create Button */}
           <button
             onClick={() => setIsQuickCreateOpen(true)}
-            className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-brand text-white font-medium text-xs shadow-xs hover:opacity-95 transition-opacity"
+            className="flex items-center gap-1.5 h-8 px-3 rounded-lg bg-brand text-white font-medium text-xs shadow-xs hover:opacity-95 transition-opacity cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span className="hidden sm:inline">Quick Create</span>
           </button>
 
-          {/* Theme Selector Button */}
           <button
             onClick={() => setIsThemeModalOpen(true)}
-            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-subtle bg-surface-subtle hover:bg-surface-elevated text-secondary-color hover:text-primary-color text-xs transition-colors"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-subtle bg-surface-subtle hover:bg-surface-elevated text-secondary-color hover:text-primary-color text-xs transition-colors cursor-pointer"
             title="Change Theme"
           >
             <span
@@ -99,30 +128,35 @@ export function Topbar() {
             <Palette className="w-3.5 h-3.5 text-muted-color" />
           </button>
 
-          {/* Environment Status Quick Pill */}
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-subtle bg-surface-subtle text-[11px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span className="text-muted-color">ENV:</span>
             <span className="text-primary-color font-semibold">{envStatusLabel}</span>
           </div>
 
-          {/* User Profile */}
-          <div className="flex items-center gap-2 pl-1 border-l border-subtle">
+          <div className="flex items-center gap-2 pl-2 border-l border-subtle">
             <div className="w-8 h-8 rounded-full bg-surface-elevated border border-subtle flex items-center justify-center text-xs font-semibold text-primary-color">
-              FT
+              {initials}
             </div>
             <div className="hidden md:block text-left text-xs leading-tight">
-              <div className="font-medium text-primary-color truncate max-w-[100px]">FlowTrack</div>
-              <div className="text-[10px] text-muted-color">Delivery Lead</div>
+              <div className="font-medium text-primary-color truncate max-w-[120px]">{displayName}</div>
+              <div className="text-[10px] text-muted-color truncate max-w-[120px]">{displayRole}</div>
             </div>
+            <button
+              onClick={handleLogout}
+              disabled={loggingOut}
+              title="Log out"
+              aria-label="Log out"
+              className="flex items-center gap-1 h-8 px-2.5 rounded-lg border border-subtle bg-surface-subtle hover:bg-rose-500/10 hover:border-rose-500/30 hover:text-rose-400 text-secondary-color text-xs font-medium transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{loggingOut ? 'Signing out...' : 'Logout'}</span>
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Global Command Palette */}
       <CommandPalette isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
-
-      {/* Quick Create Dialog */}
       <QuickCreateModal isOpen={isQuickCreateOpen} onClose={() => setIsQuickCreateOpen(false)} />
     </>
   );

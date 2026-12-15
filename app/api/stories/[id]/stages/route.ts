@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const story = await dataStore.getStoryById(id);
+    const story = await dataStore.getStoryById(session.userId, id);
     if (!story) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'User Story not found' } },
@@ -28,8 +32,11 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const story = await dataStore.getStoryById(id);
+    const story = await dataStore.getStoryById(session.userId, id);
     if (!story) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'User Story not found' } },
@@ -45,7 +52,7 @@ export async function POST(
       );
     }
 
-    const newStage = await dataStore.createStage(story.id, body);
+    const newStage = await dataStore.createStage(session.userId, story.id, body);
     if (!newStage) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'User Story not found' } },

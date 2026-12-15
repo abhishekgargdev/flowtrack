@@ -1,14 +1,21 @@
 import React from 'react';
+import { redirect } from 'next/navigation';
 import { dataStore } from '@/lib/db/data-store';
 import { EnvironmentBoard } from '@/components/environments/environment-board';
 import { Server } from 'lucide-react';
+import { getSessionUser } from '@/lib/auth-server';
 
 export const dynamic = 'force-dynamic';
 
 export default async function EnvironmentsPage() {
+  const session = await getSessionUser();
+  if (!session) {
+    redirect('/login');
+  }
+
   const [environments, deployments] = await Promise.all([
-    dataStore.getEnvironments(),
-    dataStore.getDeployments(),
+    dataStore.getEnvironments(session.userId),
+    dataStore.getDeployments(session.userId),
   ]);
 
   return (

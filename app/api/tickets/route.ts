@@ -1,15 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
 import { StoryStatus } from '@/types';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { searchParams } = new URL(req.url);
     const storyId = searchParams.get('storyId') || undefined;
     const stageId = searchParams.get('stageId') || undefined;
     const status = (searchParams.get('status') as StoryStatus) || undefined;
 
-    const tickets = await dataStore.getTickets({ storyId, stageId, status });
+    const tickets = await dataStore.getTickets(session.userId, { storyId, stageId, status });
     return NextResponse.json({ success: true, data: tickets });
   } catch (error) {
     return NextResponse.json(
@@ -21,6 +25,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.title) {
       return NextResponse.json(
@@ -28,7 +35,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const ticket = await dataStore.createTicket(body);
+    const ticket = await dataStore.createTicket(session.userId, body);
     return NextResponse.json(
       { success: true, data: ticket, message: `Ticket ${ticket.ticketId} created successfully` },
       { status: 201 }

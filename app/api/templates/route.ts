@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const templates = await dataStore.getTemplates();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const templates = await dataStore.getTemplates(session.userId);
     return NextResponse.json({ success: true, data: templates });
   } catch (error) {
     return NextResponse.json(
@@ -15,6 +19,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.name) {
       return NextResponse.json(
@@ -22,7 +29,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const template = await dataStore.createTemplate(body);
+    const template = await dataStore.createTemplate(session.userId, body);
     return NextResponse.json(
       { success: true, data: template, message: `Template ${template.name} created successfully` },
       { status: 201 }

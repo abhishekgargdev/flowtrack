@@ -1,21 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
 
-    // Check Master Stages catalog first
-    const masterStage = await dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(session.userId, id);
     if (masterStage) {
       return NextResponse.json({ success: true, data: masterStage, isMaster: true });
     }
 
-    // Check active User Story stages
-    const match = await dataStore.getStoryByStageId(id);
+    const match = await dataStore.getStoryByStageId(session.userId, id);
     if (match) {
       return NextResponse.json({
         success: true,
@@ -41,13 +43,15 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
     const body = await req.json();
 
-    // Check Master Stages catalog first
-    const masterStage = await dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(session.userId, id);
     if (masterStage) {
-      const updatedMaster = await dataStore.updateMasterStage(masterStage.id, body);
+      const updatedMaster = await dataStore.updateMasterStage(session.userId, masterStage.id, body);
       return NextResponse.json({
         success: true,
         data: updatedMaster,
@@ -55,8 +59,7 @@ export async function PATCH(
       });
     }
 
-    // Otherwise check Story stages
-    const match = await dataStore.getStoryByStageId(id);
+    const match = await dataStore.getStoryByStageId(session.userId, id);
     if (!match) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Delivery stage not found' } },
@@ -64,7 +67,7 @@ export async function PATCH(
       );
     }
 
-    const updated = await dataStore.updateStage(match.story.id, id, body);
+    const updated = await dataStore.updateStage(session.userId, match.story.id, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Failed to update delivery stage' } },
@@ -92,12 +95,14 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
 
-    // Check Master Stages catalog first
-    const masterStage = await dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(session.userId, id);
     if (masterStage) {
-      const deletedMaster = await dataStore.deleteMasterStage(masterStage.id);
+      const deletedMaster = await dataStore.deleteMasterStage(session.userId, masterStage.id);
       if (deletedMaster) {
         return NextResponse.json({
           success: true,
@@ -106,8 +111,7 @@ export async function DELETE(
       }
     }
 
-    // Otherwise check Story stages
-    const match = await dataStore.getStoryByStageId(id);
+    const match = await dataStore.getStoryByStageId(session.userId, id);
     if (!match) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Stage not found' } },
@@ -115,7 +119,7 @@ export async function DELETE(
       );
     }
 
-    const deleted = await dataStore.deleteStage(match.story.id, id);
+    const deleted = await dataStore.deleteStage(session.userId, match.story.id, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Failed to delete stage' } },

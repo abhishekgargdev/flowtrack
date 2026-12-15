@@ -49,6 +49,7 @@ function stripMongoMeta<T>(doc: unknown): T {
   const obj = { ...(doc as Record<string, unknown>) };
   delete obj._id;
   delete obj.__v;
+  delete obj.userId;
   return obj as T;
 }
 
@@ -75,7 +76,7 @@ class MongoDataStore {
     }
   }
 
-  async getRuntimeStatus() {
+  async getRuntimeStatus(userId: string) {
     const configured = isMongoDBConfigured();
     const conn = await connectToDatabase();
     if (!conn.isConnected) {
@@ -101,15 +102,15 @@ class MongoDataStore {
 
     const [stories, masterStages, teams, environments, dailyTasks, quickTasks, releases, people, reminders] =
       await Promise.all([
-        UserStoryModel.find({}, { stages: 1 }).lean(),
-        MasterStageModel.countDocuments(),
-        FunctionalTeamModel.countDocuments(),
-        EnvironmentModel.countDocuments(),
-        DailyTaskModel.countDocuments(),
-        QuickTaskModel.countDocuments(),
-        ReleaseModel.countDocuments(),
-        PersonModel.countDocuments(),
-        ReminderModel.countDocuments(),
+        UserStoryModel.find({ userId }, { stages: 1 }).lean(),
+        MasterStageModel.countDocuments({ userId }),
+        FunctionalTeamModel.countDocuments({ userId }),
+        EnvironmentModel.countDocuments({ userId }),
+        DailyTaskModel.countDocuments({ userId }),
+        QuickTaskModel.countDocuments({ userId }),
+        ReleaseModel.countDocuments({ userId }),
+        PersonModel.countDocuments({ userId }),
+        ReminderModel.countDocuments({ userId }),
       ]);
 
     const totalStages = stories.reduce(
@@ -137,9 +138,12 @@ class MongoDataStore {
   }
 
   // --- MASTER DELIVERY STAGES CATALOG ---
-  async getMasterStages(filters?: { environment?: string; active?: boolean; search?: string }): Promise<MasterStage[]> {
+  async getMasterStages(
+    userId: string,
+    filters?: { environment?: string; active?: boolean; search?: string }
+  ): Promise<MasterStage[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await MasterStageModel.find().sort({ order: 1 }).lean();
+    const docs = await MasterStageModel.find({ userId }).sort({ order: 1 }).lean();
     let list = stripMongoMeta<MasterStage[]>(docs);
 
     if (filters) {
@@ -163,20 +167,21 @@ class MongoDataStore {
     return list;
   }
 
-  async getMasterStageById(id: string): Promise<MasterStage | null> {
+  async getMasterStageById(userId: string, id: string): Promise<MasterStage | null> {
     if (!(await this.ensureDb())) return null;
     const doc = await MasterStageModel.findOne({
+      userId,
       $or: [{ id }, { code: id.toUpperCase() }],
     }).lean();
     return doc ? stripMongoMeta<MasterStage>(doc) : null;
   }
 
-  async createMasterStage(data: Partial<MasterStage>): Promise<MasterStage> {
+  async createMasterStage(userId: string, data: Partial<MasterStage>): Promise<MasterStage> {
     await this.requireDb();
-    const existingCount = await MasterStageModel.countDocuments();
+    const existingCount = await MasterStageModel.countDocuments({ userId });
     const nextOrder = data.order || existingCount + 1;
     const code = (data.code || data.name?.substring(0, 4) || `STG${nextOrder}`).toUpperCase().trim();
-    const id = `mstg-${Date.now().toString(36)}`;
+    const id = `mstg-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
     const newStage: MasterStage = {
       id,
       name: data.name || `Stage ${nextOrder}`,
@@ -190,9 +195,9 @@ class MongoDataStore {
       active: data.active !== undefined ? data.active : true,
       createdAt: new Date().toISOString(),
     };
-    await MasterStageModel.create(newStage);
-    await this.logActivity({
-      user: 'System',
+    await MasterStageModel.create({ ...newStage, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Created delivery stage checkpoint: ${newStage.name} (${newStage.code})`,
       entity: 'STAGE',
       entityId: newStage.id,
@@ -201,23 +206,23 @@ class MongoDataStore {
     return newStage;
   }
 
-  async updateMasterStage(id: string, updates: Partial<MasterStage>): Promise<MasterStage | null> {
+  async updateMasterStage(userId: string, id: string, updates: Partial<MasterStage>): Promise<MasterStage | null> {
     await this.requireDb();
-    const existing = await this.getMasterStageById(id);
+    const existing = await this.getMasterStageById(userId, id);
     if (!existing) return null;
     const updatedPayload = {
       ...updates,
       code: updates.code ? updates.code.toUpperCase().trim() : existing.code,
     };
     const doc = await MasterStageModel.findOneAndUpdate(
-      { id: existing.id },
+      { userId, id: existing.id },
       { $set: updatedPayload },
       { new: true }
     ).lean();
     if (!doc) return null;
     const updated = stripMongoMeta<MasterStage>(doc);
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Updated delivery stage ${updated.name}`,
       entity: 'STAGE',
       entityId: updated.id,
@@ -226,14 +231,14 @@ class MongoDataStore {
     return updated;
   }
 
-  async deleteMasterStage(id: string): Promise<boolean> {
+  async deleteMasterStage(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const target = await this.getMasterStageById(id);
+    const target = await this.getMasterStageById(userId, id);
     if (!target) return false;
-    const res = await MasterStageModel.deleteOne({ id: target.id });
+    const res = await MasterStageModel.deleteOne({ userId, id: target.id });
     if (res.deletedCount > 0) {
-      await this.logActivity({
-        user: 'System',
+      await this.logActivity(userId, {
+        user: 'User',
         action: `Deleted delivery stage ${target.name}`,
         entity: 'STAGE',
         entityId: target.id,
@@ -245,21 +250,25 @@ class MongoDataStore {
   }
 
   // --- FUNCTIONAL TEAMS ---
-  async getTeams(): Promise<FunctionalTeam[]> {
+  async getTeams(userId: string): Promise<FunctionalTeam[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await FunctionalTeamModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await FunctionalTeamModel.find({ userId }).sort({ createdAt: -1 }).lean();
     return stripMongoMeta<FunctionalTeam[]>(docs);
   }
 
-  async getTeamById(id: string): Promise<FunctionalTeam | null> {
+  async getTeamById(userId: string, id: string): Promise<FunctionalTeam | null> {
     if (!(await this.ensureDb())) return null;
     const doc = await FunctionalTeamModel.findOne({
+      userId,
       $or: [{ id }, { code: id.toUpperCase() }],
     }).lean();
     return doc ? stripMongoMeta<FunctionalTeam>(doc) : null;
   }
 
-  async createTeam(data: Omit<FunctionalTeam, 'id' | 'createdAt' | 'memberCount'>): Promise<FunctionalTeam> {
+  async createTeam(
+    userId: string,
+    data: Omit<FunctionalTeam, 'id' | 'createdAt' | 'memberCount'>
+  ): Promise<FunctionalTeam> {
     await this.requireDb();
     const id = `team-${data.code.toLowerCase().trim()}-${Date.now().toString(36)}`;
     const newTeam: FunctionalTeam = {
@@ -270,9 +279,9 @@ class MongoDataStore {
       active: true,
       createdAt: new Date().toISOString(),
     };
-    await FunctionalTeamModel.create(newTeam);
-    await this.logActivity({
-      user: 'System',
+    await FunctionalTeamModel.create({ ...newTeam, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Created functional team ${newTeam.name} (${newTeam.code})`,
       entity: 'TEAM',
       entityId: newTeam.id,
@@ -281,12 +290,12 @@ class MongoDataStore {
     return newTeam;
   }
 
-  async updateTeam(id: string, updates: Partial<FunctionalTeam>): Promise<FunctionalTeam | null> {
+  async updateTeam(userId: string, id: string, updates: Partial<FunctionalTeam>): Promise<FunctionalTeam | null> {
     await this.requireDb();
-    const oldTeam = await this.getTeamById(id);
+    const oldTeam = await this.getTeamById(userId, id);
     if (!oldTeam) return null;
     const doc = await FunctionalTeamModel.findOneAndUpdate(
-      { id: oldTeam.id },
+      { userId, id: oldTeam.id },
       { $set: updates },
       { new: true }
     ).lean();
@@ -295,13 +304,13 @@ class MongoDataStore {
 
     if (updates.name && updates.name !== oldTeam.name) {
       await Promise.all([
-        UserStoryModel.updateMany({ teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
-        PersonModel.updateMany({ teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
+        UserStoryModel.updateMany({ userId, teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
+        PersonModel.updateMany({ userId, teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
       ]);
     }
 
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Updated team ${updated.name}`,
       entity: 'TEAM',
       entityId: updated.id,
@@ -312,14 +321,14 @@ class MongoDataStore {
     return updated;
   }
 
-  async deleteTeam(id: string): Promise<boolean> {
+  async deleteTeam(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const target = await this.getTeamById(id);
+    const target = await this.getTeamById(userId, id);
     if (!target) return false;
-    const res = await FunctionalTeamModel.deleteOne({ id: target.id });
+    const res = await FunctionalTeamModel.deleteOne({ userId, id: target.id });
     if (res.deletedCount > 0) {
-      await this.logActivity({
-        user: 'System',
+      await this.logActivity(userId, {
+        user: 'User',
         action: `Deleted functional team ${target.name}`,
         entity: 'TEAM',
         entityId: target.id,
@@ -331,24 +340,24 @@ class MongoDataStore {
   }
 
   // --- DAILY TASKS (Day Planner) ---
-  async getDailyTasks(date?: string): Promise<DailyTask[]> {
+  async getDailyTasks(userId: string, date?: string): Promise<DailyTask[]> {
     if (!(await this.ensureDb())) return [];
-    const query = date ? { date } : {};
+    const query = date ? { userId, date } : { userId };
     const docs = await DailyTaskModel.find(query).sort({ createdAt: -1 }).lean();
     return stripMongoMeta<DailyTask[]>(docs);
   }
 
-  async getDailyTaskById(id: string): Promise<DailyTask | null> {
+  async getDailyTaskById(userId: string, id: string): Promise<DailyTask | null> {
     if (!(await this.ensureDb())) return null;
-    const doc = await DailyTaskModel.findOne({ id }).lean();
+    const doc = await DailyTaskModel.findOne({ userId, id }).lean();
     return doc ? stripMongoMeta<DailyTask>(doc) : null;
   }
 
-  async createDailyTask(data: Partial<DailyTask>): Promise<DailyTask> {
+  async createDailyTask(userId: string, data: Partial<DailyTask>): Promise<DailyTask> {
     await this.requireDb();
     const today = new Date().toISOString().split('T')[0];
     const newTask: DailyTask = {
-      id: `dt-${Date.now()}`,
+      id: `dt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       title: data.title || 'New Daily Task',
       description: data.description || '',
       timeBlock: data.timeBlock || 'MORNING',
@@ -367,12 +376,12 @@ class MongoDataStore {
     };
 
     if (newTask.isFocusTarget) {
-      await DailyTaskModel.updateMany({}, { $set: { isFocusTarget: false } });
+      await DailyTaskModel.updateMany({ userId }, { $set: { isFocusTarget: false } });
     }
 
-    await DailyTaskModel.create(newTask);
-    await this.logActivity({
-      user: 'System',
+    await DailyTaskModel.create({ ...newTask, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Added daily task: ${newTask.title}`,
       entity: 'DAILY_TASK',
       entityId: newTask.id,
@@ -381,25 +390,25 @@ class MongoDataStore {
     return newTask;
   }
 
-  async updateDailyTask(id: string, updates: Partial<DailyTask>): Promise<DailyTask | null> {
+  async updateDailyTask(userId: string, id: string, updates: Partial<DailyTask>): Promise<DailyTask | null> {
     await this.requireDb();
-    const old = await this.getDailyTaskById(id);
+    const old = await this.getDailyTaskById(userId, id);
     if (!old) return null;
 
     const nextUpdates = { ...updates };
     if (nextUpdates.isFocusTarget) {
-      await DailyTaskModel.updateMany({}, { $set: { isFocusTarget: false } });
+      await DailyTaskModel.updateMany({ userId }, { $set: { isFocusTarget: false } });
     }
     if (nextUpdates.completed !== undefined && nextUpdates.completed !== old.completed) {
       nextUpdates.completedAt = nextUpdates.completed ? new Date().toISOString() : undefined;
     }
 
-    const doc = await DailyTaskModel.findOneAndUpdate({ id }, { $set: nextUpdates }, { new: true }).lean();
+    const doc = await DailyTaskModel.findOneAndUpdate({ userId, id }, { $set: nextUpdates }, { new: true }).lean();
     if (!doc) return null;
     const updated = stripMongoMeta<DailyTask>(doc);
 
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: nextUpdates.completed ? `Completed daily task: ${updated.title}` : `Updated daily task: ${updated.title}`,
       entity: 'DAILY_TASK',
       entityId: updated.id,
@@ -408,23 +417,26 @@ class MongoDataStore {
     return updated;
   }
 
-  async deleteDailyTask(id: string): Promise<boolean> {
+  async deleteDailyTask(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const res = await DailyTaskModel.deleteOne({ id });
+    const res = await DailyTaskModel.deleteOne({ userId, id });
     return res.deletedCount > 0;
   }
 
   // --- USER STORIES ---
-  async getStories(filters?: {
-    status?: StoryStatus;
-    priority?: Priority;
-    health?: HealthStatus;
-    teamId?: string;
-    releaseId?: string;
-    search?: string;
-  }): Promise<UserStory[]> {
+  async getStories(
+    userId: string,
+    filters?: {
+      status?: StoryStatus;
+      priority?: Priority;
+      health?: HealthStatus;
+      teamId?: string;
+      releaseId?: string;
+      search?: string;
+    }
+  ): Promise<UserStory[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await UserStoryModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await UserStoryModel.find({ userId }).sort({ createdAt: -1 }).lean();
     let result = stripMongoMeta<UserStory[]>(docs).map(hydrateStoryMetrics);
 
     if (filters) {
@@ -449,18 +461,19 @@ class MongoDataStore {
     return result;
   }
 
-  async getStoryById(id: string): Promise<UserStory | null> {
+  async getStoryById(userId: string, id: string): Promise<UserStory | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await UserStoryModel.findOne({
+      userId,
       $or: [{ id }, { storyId: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? hydrateStoryMetrics(stripMongoMeta<UserStory>(doc)) : null;
   }
 
-  async getStoryByStageId(stageId: string): Promise<{ story: UserStory; stage: StoryStage } | null> {
+  async getStoryByStageId(userId: string, stageId: string): Promise<{ story: UserStory; stage: StoryStage } | null> {
     if (!(await this.ensureDb())) return null;
-    const doc = await UserStoryModel.findOne({ 'stages.id': stageId }).lean();
+    const doc = await UserStoryModel.findOne({ userId, 'stages.id': stageId }).lean();
     if (!doc) return null;
     const story = hydrateStoryMetrics(stripMongoMeta<UserStory>(doc));
     const stage = story.stages?.find((s) => s.id === stageId);
@@ -468,14 +481,14 @@ class MongoDataStore {
     return { story, stage };
   }
 
-  async createStory(data: Partial<UserStory>, templateId?: string): Promise<UserStory> {
+  async createStory(userId: string, data: Partial<UserStory>, templateId?: string): Promise<UserStory> {
     await this.requireDb();
-    const existingCount = await UserStoryModel.countDocuments();
+    const existingCount = await UserStoryModel.countDocuments({ userId });
     const nextNum = 1040 + existingCount + 1;
     const storyId = data.storyId || `US-${nextNum}`;
-    const id = `story-${Date.now()}`;
+    const id = `story-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
 
-    const parent = data.parentId ? await this.getStoryById(data.parentId) : null;
+    const parent = data.parentId ? await this.getStoryById(userId, data.parentId) : null;
     let hierarchyLevel: 'PARENT' | 'CHILD' | 'SUB_CHILD' = data.hierarchyLevel || 'PARENT';
     if (!data.hierarchyLevel && parent) {
       hierarchyLevel = parent.hierarchyLevel === 'CHILD' ? 'SUB_CHILD' : 'CHILD';
@@ -514,10 +527,10 @@ class MongoDataStore {
     let stages = data.stages;
     if (!stages) {
       const templateDoc = templateId
-        ? await StageTemplateModel.findOne({ id: templateId }).lean()
-        : await StageTemplateModel.findOne({ isDefault: true }).lean();
+        ? await StageTemplateModel.findOne({ userId, id: templateId }).lean()
+        : await StageTemplateModel.findOne({ userId, isDefault: true }).lean();
       const template = templateDoc ? stripMongoMeta<StageTemplate>(templateDoc) : null;
-      const masterStages = await this.getMasterStages({ active: true });
+      const masterStages = await this.getMasterStages(userId, { active: true });
 
       const sourceStages =
         template && template.stages && template.stages.length > 0
@@ -607,9 +620,9 @@ class MongoDataStore {
       updatedAt: new Date().toISOString(),
     });
 
-    await UserStoryModel.create(newStory);
-    await this.logActivity({
-      user: assignedToName !== 'Unassigned' ? assignedToName : 'System',
+    await UserStoryModel.create({ ...newStory, userId });
+    await this.logActivity(userId, {
+      user: assignedToName !== 'Unassigned' ? assignedToName : 'User',
       action: `Created user story ${newStory.storyId}: ${newStory.title} (${newStory.hierarchyLevel})`,
       entity: 'STORY',
       entityId: newStory.id,
@@ -618,9 +631,9 @@ class MongoDataStore {
     return newStory;
   }
 
-  async updateStory(id: string, updates: Partial<UserStory>): Promise<UserStory | null> {
+  async updateStory(userId: string, id: string, updates: Partial<UserStory>): Promise<UserStory | null> {
     await this.requireDb();
-    const old = await this.getStoryById(id);
+    const old = await this.getStoryById(userId, id);
     if (!old) return null;
 
     const merged: UserStory = hydrateStoryMetrics({
@@ -629,12 +642,12 @@ class MongoDataStore {
       updatedAt: new Date().toISOString(),
     });
 
-    const doc = await UserStoryModel.findOneAndUpdate({ id: old.id }, { $set: merged }, { new: true }).lean();
+    const doc = await UserStoryModel.findOneAndUpdate({ userId, id: old.id }, { $set: merged }, { new: true }).lean();
     if (!doc) return null;
     const updated = hydrateStoryMetrics(stripMongoMeta<UserStory>(doc));
 
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Updated story ${updated.storyId}`,
       entity: 'STORY',
       entityId: updated.id,
@@ -643,14 +656,14 @@ class MongoDataStore {
     return updated;
   }
 
-  async deleteStory(id: string): Promise<boolean> {
+  async deleteStory(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const target = await this.getStoryById(id);
+    const target = await this.getStoryById(userId, id);
     if (!target) return false;
-    const res = await UserStoryModel.deleteOne({ id: target.id });
+    const res = await UserStoryModel.deleteOne({ userId, id: target.id });
     if (res.deletedCount > 0) {
-      await this.logActivity({
-        user: 'System',
+      await this.logActivity(userId, {
+        user: 'User',
         action: `Deleted story ${target.storyId}`,
         entity: 'STORY',
         entityId: target.id,
@@ -662,9 +675,9 @@ class MongoDataStore {
   }
 
   // --- STAGES ---
-  async createStage(storyId: string, data: Partial<StoryStage>): Promise<StoryStage | null> {
+  async createStage(userId: string, storyId: string, data: Partial<StoryStage>): Promise<StoryStage | null> {
     await this.requireDb();
-    const story = await this.getStoryById(storyId);
+    const story = await this.getStoryById(userId, storyId);
     if (!story) return null;
     const stages = [...(story.stages || [])];
 
@@ -688,23 +701,28 @@ class MongoDataStore {
     stages.push(newStage);
     stages.sort((a, b) => a.order - b.order);
 
-    await this.updateStory(story.id, { stages });
+    await this.updateStory(userId, story.id, { stages });
     return newStage;
   }
 
-  async deleteStage(storyId: string, stageId: string): Promise<boolean> {
+  async deleteStage(userId: string, storyId: string, stageId: string): Promise<boolean> {
     await this.requireDb();
-    const story = await this.getStoryById(storyId);
+    const story = await this.getStoryById(userId, storyId);
     if (!story || !story.stages) return false;
     const nextStages = story.stages.filter((s) => s.id !== stageId);
     if (nextStages.length === story.stages.length) return false;
-    await this.updateStory(story.id, { stages: nextStages });
+    await this.updateStory(userId, story.id, { stages: nextStages });
     return true;
   }
 
-  async updateStage(storyId: string, stageId: string, updates: Partial<StoryStage>): Promise<StoryStage | null> {
+  async updateStage(
+    userId: string,
+    storyId: string,
+    stageId: string,
+    updates: Partial<StoryStage>
+  ): Promise<StoryStage | null> {
     await this.requireDb();
-    const story = await this.getStoryById(storyId);
+    const story = await this.getStoryById(userId, storyId);
     if (!story || !story.stages) return null;
 
     const stages = [...story.stages];
@@ -726,7 +744,7 @@ class MongoDataStore {
     }
 
     await UserStoryModel.findOneAndUpdate(
-      { id: story.id },
+      { userId, id: story.id },
       {
         $set: {
           ...storyUpdates,
@@ -737,8 +755,8 @@ class MongoDataStore {
       }
     );
 
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Updated stage ${updatedStage.name} on ${story.storyId} to ${updatedStage.status}`,
       entity: 'STAGE',
       entityId: updatedStage.id,
@@ -751,9 +769,9 @@ class MongoDataStore {
   }
 
   // --- TICKETS ---
-  async getTickets(filters?: { storyId?: string; stageId?: string; status?: StoryStatus }): Promise<Ticket[]> {
+  async getTickets(userId: string, filters?: { storyId?: string; stageId?: string; status?: StoryStatus }): Promise<Ticket[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await TicketModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await TicketModel.find({ userId }).sort({ createdAt: -1 }).lean();
     let result = stripMongoMeta<Ticket[]>(docs);
     if (filters) {
       if (filters.storyId) result = result.filter((t) => t.storyId === filters.storyId);
@@ -763,20 +781,21 @@ class MongoDataStore {
     return result;
   }
 
-  async getTicketById(id: string): Promise<Ticket | null> {
+  async getTicketById(userId: string, id: string): Promise<Ticket | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await TicketModel.findOne({
+      userId,
       $or: [{ id }, { ticketId: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? stripMongoMeta<Ticket>(doc) : null;
   }
 
-  async createTicket(data: Partial<Ticket>): Promise<Ticket> {
+  async createTicket(userId: string, data: Partial<Ticket>): Promise<Ticket> {
     await this.requireDb();
-    const count = (await TicketModel.countDocuments()) + 1;
+    const count = (await TicketModel.countDocuments({ userId })) + 1;
     const newTicket: Ticket = {
-      id: `tk-${Date.now()}`,
+      id: `tk-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       ticketId: `TK-${2040 + count}`,
       storyId: data.storyId || '',
       storyTitle: data.storyTitle || 'Story Ticket',
@@ -797,9 +816,9 @@ class MongoDataStore {
       checklist: data.checklist || [],
       createdAt: new Date().toISOString(),
     };
-    await TicketModel.create(newTicket);
-    await this.logActivity({
-      user: 'System',
+    await TicketModel.create({ ...newTicket, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Created ticket ${newTicket.ticketId}`,
       entity: 'TICKET',
       entityId: newTicket.id,
@@ -808,44 +827,45 @@ class MongoDataStore {
     return newTicket;
   }
 
-  async updateTicket(id: string, updates: Partial<Ticket>): Promise<Ticket | null> {
+  async updateTicket(userId: string, id: string, updates: Partial<Ticket>): Promise<Ticket | null> {
     await this.requireDb();
-    const existing = await this.getTicketById(id);
+    const existing = await this.getTicketById(userId, id);
     if (!existing) return null;
-    const doc = await TicketModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    const doc = await TicketModel.findOneAndUpdate({ userId, id: existing.id }, { $set: updates }, { new: true }).lean();
     return doc ? stripMongoMeta<Ticket>(doc) : null;
   }
 
-  async deleteTicket(id: string): Promise<boolean> {
+  async deleteTicket(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const existing = await this.getTicketById(id);
+    const existing = await this.getTicketById(userId, id);
     if (!existing) return false;
-    const res = await TicketModel.deleteOne({ id: existing.id });
+    const res = await TicketModel.deleteOne({ userId, id: existing.id });
     return res.deletedCount > 0;
   }
 
   // --- QUICK TASKS ---
-  async getQuickTasks(): Promise<QuickTask[]> {
+  async getQuickTasks(userId: string): Promise<QuickTask[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await QuickTaskModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await QuickTaskModel.find({ userId }).sort({ createdAt: -1 }).lean();
     return stripMongoMeta<QuickTask[]>(docs);
   }
 
-  async getQuickTaskById(id: string): Promise<QuickTask | null> {
+  async getQuickTaskById(userId: string, id: string): Promise<QuickTask | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await QuickTaskModel.findOne({
+      userId,
       $or: [{ id }, { taskId: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? stripMongoMeta<QuickTask>(doc) : null;
   }
 
-  async createQuickTask(data: Partial<QuickTask>): Promise<QuickTask> {
+  async createQuickTask(userId: string, data: Partial<QuickTask>): Promise<QuickTask> {
     await this.requireDb();
-    const count = (await QuickTaskModel.countDocuments()) + 1;
+    const count = (await QuickTaskModel.countDocuments({ userId })) + 1;
     const currentEnv = data.currentEnvironment || (data.environment as QuickTask['currentEnvironment']) || 'LOCAL';
     const task: QuickTask = {
-      id: `qt-${Date.now()}`,
+      id: `qt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       taskId: `QT-${(100 + count).toString().padStart(4, '0')}`,
       title: data.title || 'New Quick Task',
       description: data.description || '',
@@ -882,9 +902,9 @@ class MongoDataStore {
       notes: data.notes || '',
       createdAt: new Date().toISOString(),
     };
-    await QuickTaskModel.create(task);
-    await this.logActivity({
-      user: 'System',
+    await QuickTaskModel.create({ ...task, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Created quick task ${task.taskId}`,
       entity: 'QUICK_TASK',
       entityId: task.id,
@@ -893,9 +913,9 @@ class MongoDataStore {
     return task;
   }
 
-  async updateQuickTask(id: string, updates: Partial<QuickTask>): Promise<QuickTask | null> {
+  async updateQuickTask(userId: string, id: string, updates: Partial<QuickTask>): Promise<QuickTask | null> {
     await this.requireDb();
-    const current = await this.getQuickTaskById(id);
+    const current = await this.getQuickTaskById(userId, id);
     if (!current) return null;
     const pushedEnvironments =
       updates.pushedEnvironments ||
@@ -904,41 +924,42 @@ class MongoDataStore {
         : current.pushedEnvironments);
 
     const doc = await QuickTaskModel.findOneAndUpdate(
-      { id: current.id },
+      { userId, id: current.id },
       { $set: { ...updates, pushedEnvironments } },
       { new: true }
     ).lean();
     return doc ? stripMongoMeta<QuickTask>(doc) : null;
   }
 
-  async deleteQuickTask(id: string): Promise<boolean> {
+  async deleteQuickTask(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const current = await this.getQuickTaskById(id);
+    const current = await this.getQuickTaskById(userId, id);
     if (!current) return false;
-    const res = await QuickTaskModel.deleteOne({ id: current.id });
+    const res = await QuickTaskModel.deleteOne({ userId, id: current.id });
     return res.deletedCount > 0;
   }
 
   // --- RELEASES ---
-  async getReleases(): Promise<Release[]> {
+  async getReleases(userId: string): Promise<Release[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await ReleaseModel.find().sort({ targetDate: 1 }).lean();
+    const docs = await ReleaseModel.find({ userId }).sort({ targetDate: 1 }).lean();
     return stripMongoMeta<Release[]>(docs);
   }
 
-  async getReleaseById(id: string): Promise<Release | null> {
+  async getReleaseById(userId: string, id: string): Promise<Release | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await ReleaseModel.findOne({
+      userId,
       $or: [{ id }, { releaseId: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? stripMongoMeta<Release>(doc) : null;
   }
 
-  async createRelease(data: Partial<Release>): Promise<Release> {
+  async createRelease(userId: string, data: Partial<Release>): Promise<Release> {
     await this.requireDb();
-    const count = await ReleaseModel.countDocuments();
-    const id = `rel-${Date.now()}`;
+    const count = await ReleaseModel.countDocuments({ userId });
+    const id = `rel-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const newRel: Release = {
       id,
       releaseId: data.releaseId || `REL-${new Date().getFullYear()}.${String(count + 1).padStart(2, '0')}`,
@@ -950,9 +971,9 @@ class MongoDataStore {
       riskLevel: data.riskLevel || 'LOW',
       releaseNotes: data.releaseNotes,
     };
-    await ReleaseModel.create(newRel);
-    await this.logActivity({
-      user: 'System',
+    await ReleaseModel.create({ ...newRel, userId });
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Created release ${newRel.releaseId}: ${newRel.name}`,
       entity: 'RELEASE',
       entityId: newRel.id,
@@ -961,15 +982,15 @@ class MongoDataStore {
     return newRel;
   }
 
-  async updateRelease(id: string, updates: Partial<Release>): Promise<Release | null> {
+  async updateRelease(userId: string, id: string, updates: Partial<Release>): Promise<Release | null> {
     await this.requireDb();
-    const existing = await this.getReleaseById(id);
+    const existing = await this.getReleaseById(userId, id);
     if (!existing) return null;
-    const doc = await ReleaseModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    const doc = await ReleaseModel.findOneAndUpdate({ userId, id: existing.id }, { $set: updates }, { new: true }).lean();
     if (!doc) return null;
     const updated = stripMongoMeta<Release>(doc);
-    await this.logActivity({
-      user: 'System',
+    await this.logActivity(userId, {
+      user: 'User',
       action: `Updated release ${updated.releaseId}`,
       entity: 'RELEASE',
       entityId: updated.id,
@@ -978,33 +999,34 @@ class MongoDataStore {
     return updated;
   }
 
-  async deleteRelease(id: string): Promise<boolean> {
+  async deleteRelease(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const existing = await this.getReleaseById(id);
+    const existing = await this.getReleaseById(userId, id);
     if (!existing) return false;
-    const res = await ReleaseModel.deleteOne({ id: existing.id });
+    const res = await ReleaseModel.deleteOne({ userId, id: existing.id });
     return res.deletedCount > 0;
   }
 
   // --- ENVIRONMENTS & DEPLOYMENTS ---
-  async getEnvironments(): Promise<EnvironmentInfo[]> {
+  async getEnvironments(userId: string): Promise<EnvironmentInfo[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await EnvironmentModel.find().sort({ order: 1 }).lean();
+    const docs = await EnvironmentModel.find({ userId }).sort({ order: 1 }).lean();
     return stripMongoMeta<EnvironmentInfo[]>(docs);
   }
 
-  async getEnvironmentById(code: string): Promise<EnvironmentInfo | null> {
+  async getEnvironmentById(userId: string, code: string): Promise<EnvironmentInfo | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await EnvironmentModel.findOne({
+      userId,
       $or: [{ code: code.toUpperCase() }, { name: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? stripMongoMeta<EnvironmentInfo>(doc) : null;
   }
 
-  async createEnvironment(data: Partial<EnvironmentInfo>): Promise<EnvironmentInfo> {
+  async createEnvironment(userId: string, data: Partial<EnvironmentInfo>): Promise<EnvironmentInfo> {
     await this.requireDb();
-    const count = await EnvironmentModel.countDocuments();
+    const count = await EnvironmentModel.countDocuments({ userId });
     const code = (data.code || `ENV-${Date.now().toString(36)}`).toUpperCase() as EnvironmentInfo['code'];
     const newEnv: EnvironmentInfo = {
       code,
@@ -1014,7 +1036,7 @@ class MongoDataStore {
       activeBranch: data.activeBranch || 'main',
       status: data.status || 'HEALTHY',
       lastDeployedAt: new Date().toISOString(),
-      deployedBy: data.deployedBy || 'System',
+      deployedBy: data.deployedBy || 'User',
       healthDetails: data.healthDetails || 'Environment initialized.',
       productUrl: data.productUrl || '',
       prNumber: data.prNumber,
@@ -1022,54 +1044,58 @@ class MongoDataStore {
       prTitle: data.prTitle,
       prStatus: data.prStatus || 'OPEN',
     };
-    await EnvironmentModel.create(newEnv);
+    await EnvironmentModel.create({ ...newEnv, userId });
     return newEnv;
   }
 
-  async updateEnvironment(code: string, updates: Partial<EnvironmentInfo>): Promise<EnvironmentInfo | null> {
+  async updateEnvironment(userId: string, code: string, updates: Partial<EnvironmentInfo>): Promise<EnvironmentInfo | null> {
     await this.requireDb();
     const doc = await EnvironmentModel.findOneAndUpdate(
-      { code: code.toUpperCase() },
+      { userId, code: code.toUpperCase() },
       { $set: updates },
       { new: true }
     ).lean();
     return doc ? stripMongoMeta<EnvironmentInfo>(doc) : null;
   }
 
-  async deleteEnvironment(code: string): Promise<boolean> {
+  async deleteEnvironment(userId: string, code: string): Promise<boolean> {
     await this.requireDb();
-    const res = await EnvironmentModel.deleteOne({ code: code.toUpperCase() });
+    const res = await EnvironmentModel.deleteOne({ userId, code: code.toUpperCase() });
     return res.deletedCount > 0;
   }
 
-  async getDeployments(): Promise<DeploymentRecord[]> {
+  async getDeployments(userId: string): Promise<DeploymentRecord[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await DeploymentModel.find().sort({ deployedAt: -1 }).lean();
+    const docs = await DeploymentModel.find({ userId }).sort({ deployedAt: -1 }).lean();
     return stripMongoMeta<DeploymentRecord[]>(docs);
   }
 
-  async getDeploymentById(id: string): Promise<DeploymentRecord | null> {
+  async getDeploymentById(userId: string, id: string): Promise<DeploymentRecord | null> {
     if (!(await this.ensureDb())) return null;
-    const doc = await DeploymentModel.findOne({ id }).lean();
+    const doc = await DeploymentModel.findOne({ userId, id }).lean();
     return doc ? stripMongoMeta<DeploymentRecord>(doc) : null;
   }
 
-  async updateDeployment(id: string, updates: Partial<DeploymentRecord>): Promise<DeploymentRecord | null> {
+  async updateDeployment(
+    userId: string,
+    id: string,
+    updates: Partial<DeploymentRecord>
+  ): Promise<DeploymentRecord | null> {
     await this.requireDb();
-    const doc = await DeploymentModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    const doc = await DeploymentModel.findOneAndUpdate({ userId, id }, { $set: updates }, { new: true }).lean();
     return doc ? stripMongoMeta<DeploymentRecord>(doc) : null;
   }
 
-  async deleteDeployment(id: string): Promise<boolean> {
+  async deleteDeployment(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const res = await DeploymentModel.deleteOne({ id });
+    const res = await DeploymentModel.deleteOne({ userId, id });
     return res.deletedCount > 0;
   }
 
-  async createDeployment(data: Partial<DeploymentRecord>): Promise<DeploymentRecord> {
+  async createDeployment(userId: string, data: Partial<DeploymentRecord>): Promise<DeploymentRecord> {
     await this.requireDb();
     const newDep: DeploymentRecord = {
-      id: `dep-${Date.now()}`,
+      id: `dep-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       environmentCode: data.environmentCode || 'DEV',
       storyId: data.storyId,
       storyNumber: data.storyNumber,
@@ -1077,7 +1103,7 @@ class MongoDataStore {
       version: data.version || 'v1.0.0',
       branch: data.branch || 'main',
       commitHash: data.commitHash || Math.random().toString(16).substring(2, 9),
-      deployedBy: data.deployedBy || 'System',
+      deployedBy: data.deployedBy || 'User',
       deployedAt: new Date().toISOString(),
       status: data.status || 'SUCCESS',
       notes: data.notes || '',
@@ -1086,10 +1112,10 @@ class MongoDataStore {
       prUrl: data.prUrl,
       productUrl: data.productUrl,
     };
-    await DeploymentModel.create(newDep);
+    await DeploymentModel.create({ ...newDep, userId });
 
     await EnvironmentModel.findOneAndUpdate(
-      { code: newDep.environmentCode },
+      { userId, code: newDep.environmentCode },
       {
         $set: {
           currentVersion: newDep.version,
@@ -1102,7 +1128,7 @@ class MongoDataStore {
       }
     );
 
-    await this.logActivity({
+    await this.logActivity(userId, {
       user: newDep.deployedBy,
       action: `Deployed ${newDep.version} to ${newDep.environmentCode}`,
       entity: 'ENVIRONMENT',
@@ -1113,24 +1139,25 @@ class MongoDataStore {
   }
 
   // --- PEOPLE ---
-  async getPeople(): Promise<Person[]> {
+  async getPeople(userId: string): Promise<Person[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await PersonModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await PersonModel.find({ userId }).sort({ createdAt: -1 }).lean();
     return stripMongoMeta<Person[]>(docs);
   }
 
-  async getPersonById(id: string): Promise<Person | null> {
+  async getPersonById(userId: string, id: string): Promise<Person | null> {
     if (!(await this.ensureDb())) return null;
     const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const doc = await PersonModel.findOne({
+      userId,
       $or: [{ id }, { email: new RegExp(`^${escaped}$`, 'i') }],
     }).lean();
     return doc ? stripMongoMeta<Person>(doc) : null;
   }
 
-  async createPerson(data: Partial<Person>): Promise<Person> {
+  async createPerson(userId: string, data: Partial<Person>): Promise<Person> {
     await this.requireDb();
-    const id = `person-${Date.now()}`;
+    const id = `person-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const newPerson: Person = {
       id,
       name: data.name || 'New Team Member',
@@ -1142,43 +1169,43 @@ class MongoDataStore {
       activeStoryIds: data.activeStoryIds || [],
       responsibilities: data.responsibilities || [],
     };
-    await PersonModel.create(newPerson);
+    await PersonModel.create({ ...newPerson, userId });
     return newPerson;
   }
 
-  async updatePerson(id: string, updates: Partial<Person>): Promise<Person | null> {
+  async updatePerson(userId: string, id: string, updates: Partial<Person>): Promise<Person | null> {
     await this.requireDb();
-    const existing = await this.getPersonById(id);
+    const existing = await this.getPersonById(userId, id);
     if (!existing) return null;
-    const doc = await PersonModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    const doc = await PersonModel.findOneAndUpdate({ userId, id: existing.id }, { $set: updates }, { new: true }).lean();
     return doc ? stripMongoMeta<Person>(doc) : null;
   }
 
-  async deletePerson(id: string): Promise<boolean> {
+  async deletePerson(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const existing = await this.getPersonById(id);
+    const existing = await this.getPersonById(userId, id);
     if (!existing) return false;
-    const res = await PersonModel.deleteOne({ id: existing.id });
+    const res = await PersonModel.deleteOne({ userId, id: existing.id });
     return res.deletedCount > 0;
   }
 
   // --- REMINDERS ---
-  async getReminders(): Promise<Reminder[]> {
+  async getReminders(userId: string): Promise<Reminder[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await ReminderModel.find().sort({ createdAt: -1 }).lean();
+    const docs = await ReminderModel.find({ userId }).sort({ createdAt: -1 }).lean();
     return stripMongoMeta<Reminder[]>(docs);
   }
 
-  async getReminderById(id: string): Promise<Reminder | null> {
+  async getReminderById(userId: string, id: string): Promise<Reminder | null> {
     if (!(await this.ensureDb())) return null;
-    const doc = await ReminderModel.findOne({ id }).lean();
+    const doc = await ReminderModel.findOne({ userId, id }).lean();
     return doc ? stripMongoMeta<Reminder>(doc) : null;
   }
 
-  async createReminder(data: Partial<Reminder>): Promise<Reminder> {
+  async createReminder(userId: string, data: Partial<Reminder>): Promise<Reminder> {
     await this.requireDb();
     const newReminder: Reminder = {
-      id: `rem-${Date.now()}`,
+      id: `rem-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       title: data.title || 'New Follow-up Reminder',
       description: data.description || '',
       storyId: data.storyId,
@@ -1199,38 +1226,38 @@ class MongoDataStore {
       },
       createdAt: new Date().toISOString(),
     };
-    await ReminderModel.create(newReminder);
+    await ReminderModel.create({ ...newReminder, userId });
     return newReminder;
   }
 
-  async updateReminder(id: string, updates: Partial<Reminder>): Promise<Reminder | null> {
+  async updateReminder(userId: string, id: string, updates: Partial<Reminder>): Promise<Reminder | null> {
     await this.requireDb();
-    const doc = await ReminderModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    const doc = await ReminderModel.findOneAndUpdate({ userId, id }, { $set: updates }, { new: true }).lean();
     return doc ? stripMongoMeta<Reminder>(doc) : null;
   }
 
-  async deleteReminder(id: string): Promise<boolean> {
+  async deleteReminder(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const res = await ReminderModel.deleteOne({ id });
+    const res = await ReminderModel.deleteOne({ userId, id });
     return res.deletedCount > 0;
   }
 
   // --- TEMPLATES ---
-  async getTemplates(): Promise<StageTemplate[]> {
+  async getTemplates(userId: string): Promise<StageTemplate[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await StageTemplateModel.find().lean();
+    const docs = await StageTemplateModel.find({ userId }).lean();
     return stripMongoMeta<StageTemplate[]>(docs);
   }
 
-  async getTemplateById(id: string): Promise<StageTemplate | null> {
+  async getTemplateById(userId: string, id: string): Promise<StageTemplate | null> {
     if (!(await this.ensureDb())) return null;
-    const doc = await StageTemplateModel.findOne({ id }).lean();
+    const doc = await StageTemplateModel.findOne({ userId, id }).lean();
     return doc ? stripMongoMeta<StageTemplate>(doc) : null;
   }
 
-  async createTemplate(data: Partial<StageTemplate>): Promise<StageTemplate> {
+  async createTemplate(userId: string, data: Partial<StageTemplate>): Promise<StageTemplate> {
     await this.requireDb();
-    const id = `tpl-${Date.now()}`;
+    const id = `tpl-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const newTemplate: StageTemplate = {
       id,
       name: data.name || 'Custom Pipeline Template',
@@ -1238,48 +1265,48 @@ class MongoDataStore {
       isDefault: false,
       stages: data.stages || [],
     };
-    await StageTemplateModel.create(newTemplate);
+    await StageTemplateModel.create({ ...newTemplate, userId });
     return newTemplate;
   }
 
-  async updateTemplate(id: string, updates: Partial<StageTemplate>): Promise<StageTemplate | null> {
+  async updateTemplate(userId: string, id: string, updates: Partial<StageTemplate>): Promise<StageTemplate | null> {
     await this.requireDb();
-    const doc = await StageTemplateModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    const doc = await StageTemplateModel.findOneAndUpdate({ userId, id }, { $set: updates }, { new: true }).lean();
     return doc ? stripMongoMeta<StageTemplate>(doc) : null;
   }
 
-  async deleteTemplate(id: string): Promise<boolean> {
+  async deleteTemplate(userId: string, id: string): Promise<boolean> {
     await this.requireDb();
-    const res = await StageTemplateModel.deleteOne({ id });
+    const res = await StageTemplateModel.deleteOne({ userId, id });
     return res.deletedCount > 0;
   }
 
   // --- ACTIVITY LOGS ---
-  async getActivityLogs(): Promise<ActivityLog[]> {
+  async getActivityLogs(userId: string): Promise<ActivityLog[]> {
     if (!(await this.ensureDb())) return [];
-    const docs = await ActivityLogModel.find().sort({ timestamp: -1 }).limit(100).lean();
+    const docs = await ActivityLogModel.find({ userId }).sort({ timestamp: -1 }).limit(100).lean();
     return stripMongoMeta<ActivityLog[]>(docs);
   }
 
-  async logActivity(data: Omit<ActivityLog, 'id' | 'timestamp'>): Promise<void> {
+  async logActivity(userId: string, data: Omit<ActivityLog, 'id' | 'timestamp'>): Promise<void> {
     if (!(await this.ensureDb())) return;
     const log: ActivityLog = {
       id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       timestamp: new Date().toISOString(),
       ...data,
     };
-    await ActivityLogModel.create(log);
+    await ActivityLogModel.create({ ...log, userId });
   }
 
   // --- DASHBOARD AGGREGATION ---
-  async getDashboardData() {
+  async getDashboardData(userId: string) {
     const todayStr = new Date().toISOString().split('T')[0];
     const [stories, dailyTasksToday, environments, deployments, activityLogs] = await Promise.all([
-      this.getStories(),
-      this.getDailyTasks(todayStr),
-      this.getEnvironments(),
-      this.getDeployments(),
-      this.getActivityLogs(),
+      this.getStories(userId),
+      this.getDailyTasks(userId, todayStr),
+      this.getEnvironments(userId),
+      this.getDeployments(userId),
+      this.getActivityLogs(userId),
     ]);
 
     const todayMs = new Date(todayStr).getTime();
@@ -1331,7 +1358,6 @@ class MongoDataStore {
       })),
     ];
 
-    // Dynamic brief generated from live DB tasks & attention items
     const dailyBrief: string[] = [];
     dailyTasksToday
       .filter((t) => !t.completed)
@@ -1373,8 +1399,8 @@ class MongoDataStore {
   }
 
   // --- REPORTS AGGREGATION ---
-  async getReportsData() {
-    const [stories, teams] = await Promise.all([this.getStories(), this.getTeams()]);
+  async getReportsData(userId: string) {
+    const [stories, teams] = await Promise.all([this.getStories(userId), this.getTeams(userId)]);
     const totalStories = stories.length;
     const completedStories = stories.filter((s) => s.status === 'COMPLETED').length;
     const inProgress = stories.filter((s) => s.status === 'IN_PROGRESS').length;
@@ -1415,18 +1441,18 @@ class MongoDataStore {
   }
 
   // --- GLOBAL SEARCH ---
-  async searchAll(query: string) {
+  async searchAll(userId: string, query: string) {
     if (!query || query.trim().length === 0) {
       return { stories: [], stages: [], tickets: [], quickTasks: [], people: [], teams: [] };
     }
     const q = query.toLowerCase().trim();
 
     const [allStories, allTickets, allQuickTasks, allPeople, allTeams] = await Promise.all([
-      this.getStories(),
-      this.getTickets(),
-      this.getQuickTasks(),
-      this.getPeople(),
-      this.getTeams(),
+      this.getStories(userId),
+      this.getTickets(userId),
+      this.getQuickTasks(userId),
+      this.getPeople(userId),
+      this.getTeams(userId),
     ]);
 
     const stories = allStories

@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const tasks = await dataStore.getQuickTasks();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const tasks = await dataStore.getQuickTasks(session.userId);
     return NextResponse.json({ success: true, data: tasks });
   } catch (error) {
     return NextResponse.json(
@@ -15,6 +19,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.title) {
       return NextResponse.json(
@@ -22,7 +29,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const task = await dataStore.createQuickTask(body);
+    const task = await dataStore.createQuickTask(session.userId, body);
     return NextResponse.json(
       { success: true, data: task, message: `Quick Task ${task.taskId} created successfully` },
       { status: 201 }

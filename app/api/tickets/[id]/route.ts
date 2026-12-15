@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const ticket = await dataStore.getTicketById(id);
+    const ticket = await dataStore.getTicketById(session.userId, id);
     if (!ticket) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },
@@ -28,9 +32,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
     const body = await req.json();
-    const updated = await dataStore.updateTicket(id, body);
+    const updated = await dataStore.updateTicket(session.userId, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },
@@ -57,8 +64,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const deleted = await dataStore.deleteTicket(id);
+    const deleted = await dataStore.deleteTicket(session.userId, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },

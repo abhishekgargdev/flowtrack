@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const environments = await dataStore.getEnvironments();
-    const deployments = await dataStore.getDeployments();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const environments = await dataStore.getEnvironments(session.userId);
+    const deployments = await dataStore.getDeployments(session.userId);
     return NextResponse.json({
       success: true,
       data: {
@@ -22,6 +26,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.name && !body.code) {
       return NextResponse.json(
@@ -29,7 +36,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const env = await dataStore.createEnvironment(body);
+    const env = await dataStore.createEnvironment(session.userId, body);
     return NextResponse.json(
       { success: true, data: env, message: `Environment ${env.name} created successfully` },
       { status: 201 }

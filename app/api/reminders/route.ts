@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
 import { generateReminderMessages } from '@/lib/calculations';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET() {
   try {
-    const reminders = await dataStore.getReminders();
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
+    const reminders = await dataStore.getReminders(session.userId);
     return NextResponse.json({ success: true, data: reminders });
   } catch (error) {
     return NextResponse.json(
@@ -16,6 +20,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const body = await req.json();
     if (!body.title || !body.recipientName) {
       return NextResponse.json(
@@ -32,7 +39,7 @@ export async function POST(req: NextRequest) {
       daysLate: body.daysLate || 0,
     });
 
-    const reminder = await dataStore.createReminder({
+    const reminder = await dataStore.createReminder(session.userId, {
       ...body,
       generatedMessages: messages,
     });

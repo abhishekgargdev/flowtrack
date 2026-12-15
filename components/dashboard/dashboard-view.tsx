@@ -22,9 +22,10 @@ import { EnvironmentBoard } from '@/components/environments/environment-board';
 
 interface DashboardViewProps {
   data: any;
+  userName?: string;
 }
 
-export function DashboardView({ data }: DashboardViewProps) {
+export function DashboardView({ data, userName }: DashboardViewProps) {
   const { kpis, attentionItems, storiesHealth, environments, recentDeployments, recentActivity, dailyBrief, dayOverview } = data;
 
   const todayStr = new Date().toLocaleDateString('en-US', {
@@ -46,7 +47,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-secondary-color" suppressHydrationWarning>{todayStr}</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-primary-color">
-            Delivery Command Center
+            {userName ? `Welcome back, ${userName}` : 'Delivery Command Center'}
           </h1>
           <p className="text-xs text-secondary-color">
             You have <strong className="text-primary-color">{kpis?.dueTodayCount ?? 0} items</strong> due today and <strong className="text-amber-400">{kpis?.overdueCount ?? 0} items</strong> requiring attention.

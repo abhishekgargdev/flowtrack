@@ -1,13 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dataStore } from '@/lib/db/data-store';
+import { getSessionUser, unauthorizedResponse } from '@/lib/auth-server';
 
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const reminder = await dataStore.getReminderById(id);
+    const reminder = await dataStore.getReminderById(session.userId, id);
     if (!reminder) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },
@@ -28,9 +32,12 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
     const body = await req.json();
-    const updated = await dataStore.updateReminder(id, body);
+    const updated = await dataStore.updateReminder(session.userId, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },
@@ -53,8 +60,11 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getSessionUser();
+    if (!session) return unauthorizedResponse();
+
     const { id } = await params;
-    const deleted = await dataStore.deleteReminder(id);
+    const deleted = await dataStore.deleteReminder(session.userId, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },

@@ -1,11 +1,26 @@
 import mongoose, { Schema } from 'mongoose';
 
-// Functional Team Schema
-const FunctionalTeamSchema = new Schema(
+// Authenticated User Schema
+const UserSchema = new Schema(
   {
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
-    code: { type: String, required: true, unique: true, uppercase: true },
+    email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
+    passwordHash: { type: String, required: true },
+    role: { type: String, default: 'Delivery Lead' },
+    createdAt: { type: String },
+    updatedAt: { type: String },
+  },
+  { timestamps: true, strict: false }
+);
+
+// Functional Team Schema
+const FunctionalTeamSchema = new Schema(
+  {
+    userId: { type: String, required: true, index: true },
+    id: { type: String, required: true, unique: true, index: true },
+    name: { type: String, required: true, trim: true },
+    code: { type: String, required: true, uppercase: true },
     lead: { type: String, required: true },
     description: { type: String, default: '' },
     color: { type: String, enum: ['blue', 'emerald', 'amber', 'violet', 'rose', 'cyan', 'indigo'], default: 'blue' },
@@ -15,13 +30,15 @@ const FunctionalTeamSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+FunctionalTeamSchema.index({ userId: 1, code: 1 }, { unique: true });
 
 // Master Delivery Stage Catalog Schema
 const MasterStageSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
-    code: { type: String, required: true, unique: true, uppercase: true },
+    code: { type: String, required: true, uppercase: true },
     order: { type: Number, required: true },
     environment: { type: String, enum: ['DEV', 'UAT', 'N2P', 'PROD', 'NONE'], default: 'NONE' },
     defaultTeamCode: { type: String, default: 'BE' },
@@ -33,10 +50,12 @@ const MasterStageSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+MasterStageSchema.index({ userId: 1, code: 1 }, { unique: true });
 
 // Stage Template Schema
 const StageTemplateSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
@@ -58,7 +77,8 @@ const StageTemplateSchema = new Schema(
 // Environment Gateway Schema
 const EnvironmentSchema = new Schema(
   {
-    code: { type: String, required: true, unique: true, index: true },
+    userId: { type: String, required: true, index: true },
+    code: { type: String, required: true },
     name: { type: String, required: true },
     order: { type: Number, required: true },
     url: String,
@@ -82,10 +102,12 @@ const EnvironmentSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+EnvironmentSchema.index({ userId: 1, code: 1 }, { unique: true });
 
 // Daily Task Schema (Personal Day Planner)
 const DailyTaskSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
@@ -116,8 +138,9 @@ const DailyTaskSchema = new Schema(
 // User Story Schema (includes embedded StoryStage ladder)
 const UserStorySchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
-    storyId: { type: String, required: true, unique: true, index: true },
+    storyId: { type: String, required: true, index: true },
     title: { type: String, required: true, minlength: 3, maxlength: 250 },
     description: { type: String, default: '' },
     businessObjective: { type: String, default: '' },
@@ -185,12 +208,14 @@ const UserStorySchema = new Schema(
   },
   { timestamps: false, strict: false }
 );
+UserStorySchema.index({ userId: 1, storyId: 1 }, { unique: true });
 
 // Ticket Schema
 const TicketSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
-    ticketId: { type: String, required: true, unique: true, index: true },
+    ticketId: { type: String, required: true, index: true },
     storyId: { type: String, required: true, index: true },
     storyTitle: { type: String, required: true },
     stageId: { type: String, required: true, index: true },
@@ -218,12 +243,14 @@ const TicketSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+TicketSchema.index({ userId: 1, ticketId: 1 }, { unique: true });
 
 // Quick Task Schema
 const QuickTaskSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
-    taskId: { type: String, required: true, unique: true, index: true },
+    taskId: { type: String, required: true, index: true },
     title: { type: String, required: true },
     description: { type: String, default: '' },
     ownerId: { type: String, default: '' },
@@ -255,12 +282,14 @@ const QuickTaskSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+QuickTaskSchema.index({ userId: 1, taskId: 1 }, { unique: true });
 
 // Release Schema
 const ReleaseSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
-    releaseId: { type: String, required: true, unique: true, index: true },
+    releaseId: { type: String, required: true, index: true },
     name: { type: String, required: true },
     version: String,
     description: String,
@@ -286,10 +315,12 @@ const ReleaseSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+ReleaseSchema.index({ userId: 1, releaseId: 1 }, { unique: true });
 
 // Environment Deployment Record Schema
 const DeploymentSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     environmentCode: { type: String, enum: ['DEV', 'UAT', 'N2P', 'PROD'], required: true, index: true },
     storyId: String,
@@ -313,9 +344,10 @@ const DeploymentSchema = new Schema(
 // People Schema
 const PersonSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     name: { type: String, required: true },
-    email: { type: String, required: true, unique: true },
+    email: { type: String, required: true },
     role: { type: String, required: true },
     teamId: { type: String, required: true, index: true },
     teamName: { type: String, required: true },
@@ -328,10 +360,12 @@ const PersonSchema = new Schema(
   },
   { timestamps: true, strict: false }
 );
+PersonSchema.index({ userId: 1, email: 1 }, { unique: true });
 
 // Reminder Schema
 const ReminderSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     title: { type: String, required: true },
     description: { type: String, default: '' },
@@ -359,6 +393,7 @@ const ReminderSchema = new Schema(
 // Activity Log Schema
 const ActivityLogSchema = new Schema(
   {
+    userId: { type: String, required: true, index: true },
     id: { type: String, required: true, unique: true, index: true },
     user: { type: String, default: 'System' },
     action: { type: String, required: true },
@@ -376,6 +411,8 @@ const ActivityLogSchema = new Schema(
   { timestamps: true, strict: false }
 );
 
+export const UserModel =
+  mongoose.models.User || mongoose.model('User', UserSchema);
 export const FunctionalTeamModel =
   mongoose.models.FunctionalTeam || mongoose.model('FunctionalTeam', FunctionalTeamSchema);
 export const MasterStageModel =

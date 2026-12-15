@@ -54,15 +54,15 @@ export default function LandingPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/login"
-            className="hidden sm:inline-flex px-3.5 py-1.5 text-xs font-medium text-secondary-color hover:text-primary-color transition-colors"
+            className="px-3.5 py-1.5 text-xs font-medium text-secondary-color hover:text-primary-color transition-colors"
           >
             Sign In
           </Link>
           <Link
-            href="/dashboard"
+            href="/signup"
             className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand text-white font-semibold text-xs shadow-sm hover:opacity-90 transition-opacity"
           >
-            <span>Continue to FlowTrack</span>
+            <span>Sign Up</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
@@ -85,15 +85,21 @@ export default function LandingPage() {
 
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4">
           <Link
-            href="/dashboard"
+            href="/signup"
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-brand text-white font-semibold text-sm shadow-md hover:opacity-95 transition-opacity"
           >
-            <span>Continue to FlowTrack</span>
+            <span>Get Started</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
           <Link
-            href="/features"
+            href="/login"
             className="w-full sm:w-auto px-6 py-3 rounded-xl border border-subtle bg-surface hover:bg-surface-elevated text-primary-color text-sm font-medium transition-colors"
+          >
+            Sign In
+          </Link>
+          <Link
+            href="/features"
+            className="w-full sm:w-auto px-6 py-3 rounded-xl border border-subtle bg-surface hover:bg-surface-elevated text-secondary-color hover:text-primary-color text-sm font-medium transition-colors"
           >
             Explore Features
           </Link>
@@ -247,7 +253,6 @@ export default function LandingPage() {
             <Link href="/features" className="hover:text-primary-color">Features</Link>
             <Link href="/how-it-works" className="hover:text-primary-color">How It Works</Link>
             <Link href="/contact" className="hover:text-primary-color">Contact</Link>
-            <Link href="/dashboard" className="text-brand font-medium hover:underline">Dashboard</Link>
           </div>
         </div>
       </footer>
