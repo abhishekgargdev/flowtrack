@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const deployments = dataStore.getDeployments();
+    const deployments = await dataStore.getDeployments();
     return NextResponse.json({ success: true, data: deployments });
   } catch (error) {
     return NextResponse.json(
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const record = dataStore.createDeployment(body);
+    const record = await dataStore.createDeployment(body);
     return NextResponse.json(
       { success: true, data: record, message: `Deployment to ${record.environmentCode} recorded successfully` },
       { status: 201 }

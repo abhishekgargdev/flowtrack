@@ -33,26 +33,26 @@ export default function CreateStoryPage() {
   const [selectedStageName, setSelectedStageName] = useState('Development');
 
   // Form states (Zero functional team, zero module, zero priority)
-  const [title, setTitle] = useState('Create the signup form');
+  const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [businessObjective, setBusinessObjective] = useState('');
-  const [assignedToName, setAssignedToName] = useState('Abhishek Garg');
-  const [plannedStart, setPlannedStart] = useState('2026-10-15');
-  const [plannedEnd, setPlannedEnd] = useState('2026-10-29');
+  const [assignedToName, setAssignedToName] = useState('');
+  const [plannedStart, setPlannedStart] = useState(() => new Date().toISOString().split('T')[0]);
+  const [plannedEnd, setPlannedEnd] = useState(() => new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]);
   const [actualStart, setActualStart] = useState('');
   const [actualEnd, setActualEnd] = useState('');
-  const [plannedGoLive, setPlannedGoLive] = useState('2026-11-05');
+  const [plannedGoLive, setPlannedGoLive] = useState(() => new Date(Date.now() + 21 * 86400000).toISOString().split('T')[0]);
 
   // Single Git branch for story/feature
-  const [gitBranch, setGitBranch] = useState('feature/us-1040-create-signup-form');
-  const [repository, setRepository] = useState('flowtrack-web');
+  const [gitBranch, setGitBranch] = useState('');
+  const [repository, setRepository] = useState('');
   const [mainBranch, setMainBranch] = useState('main');
 
   // Azure DevOps Work Item fields
-  const [azureDevOpsId, setAzureDevOpsId] = useState('AB#1040');
+  const [azureDevOpsId, setAzureDevOpsId] = useState('');
   const [storyPoints, setStoryPoints] = useState(5);
   const [originalEstimateHours, setOriginalEstimateHours] = useState(40);
-  const [sprint, setSprint] = useState('Sprint 2026.10-A');
+  const [sprint, setSprint] = useState('');
   const [tags, setTags] = useState('Core, UserStory');
 
   const applyChildConfiguration = (parentId: string, stage: string, list = existingStories) => {
@@ -62,7 +62,7 @@ export default function CreateStoryPage() {
       setTitle(`${stage} _ ${rootTitle}`);
       const parentBranch = parent.gitBranch || parent.storyBranch || `feature/${parent.storyId.toLowerCase()}`;
       setGitBranch(parentBranch);
-      setRepository(parent.repository || 'flowtrack-web');
+      setRepository(parent.repository || '');
       setPlannedStart(parent.plannedStart);
       setPlannedEnd(parent.plannedEnd);
       const baseNum = parseInt(parent.storyId.replace(/\D/g, '') || '1040', 10);
@@ -115,9 +115,9 @@ export default function CreateStoryPage() {
         repository,
         mainBranch,
         // Developer / Assigned To
-        assignedTo: 'person-1',
-        assignedToName: assignedToName.trim() || 'Abhishek Garg',
-        developedBy: assignedToName.trim() || 'Abhishek Garg',
+        assignedTo: '',
+        assignedToName: assignedToName.trim() || 'Unassigned',
+        developedBy: assignedToName.trim() || 'Unassigned',
         // Azure DevOps Dates
         plannedStart,
         plannedEnd,
@@ -189,9 +189,9 @@ export default function CreateStoryPage() {
             type="button"
             onClick={() => {
               setCreationMode('PARENT');
-              setTitle('Create the signup form');
-              setGitBranch('feature/us-1040-create-signup-form');
-              setAzureDevOpsId('AB#1040');
+              setTitle('');
+              setGitBranch('');
+              setAzureDevOpsId('');
             }}
             className={`p-3.5 rounded-lg text-left transition-all cursor-pointer ${
               creationMode === 'PARENT'

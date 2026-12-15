@@ -22,7 +22,7 @@ export function QuickCreateModal({
   const [storyTitle, setStoryTitle] = useState('');
   const [storyTeamId, setStoryTeamId] = useState('');
   const [storyPriority, setStoryPriority] = useState<Priority>('HIGH');
-  const [storyGoLive, setStoryGoLive] = useState('2026-10-25');
+  const [storyGoLive, setStoryGoLive] = useState(() => new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]);
 
   const [dailyTaskTitle, setDailyTaskTitle] = useState('');
   const [dailyTaskBlock, setDailyTaskBlock] = useState<'MORNING' | 'AFTERNOON' | 'EVENING'>('MORNING');
@@ -33,8 +33,8 @@ export function QuickCreateModal({
   const [quickTaskEnv, setQuickTaskEnv] = useState<'DEV' | 'UAT' | 'N2P' | 'PROD'>('DEV');
 
   const [reminderTitle, setReminderTitle] = useState('');
-  const [reminderRecipient, setReminderRecipient] = useState('Rahul Verma');
-  const [reminderDate, setReminderDate] = useState('2026-10-06');
+  const [reminderRecipient, setReminderRecipient] = useState('');
+  const [reminderDate, setReminderDate] = useState(() => new Date().toISOString().split('T')[0]);
 
   // Load teams for dropdown
   useEffect(() => {

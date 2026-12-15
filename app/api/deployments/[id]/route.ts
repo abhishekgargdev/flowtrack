@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const dep = dataStore.getDeploymentById(id);
+    const dep = await dataStore.getDeploymentById(id);
     if (!dep) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Deployment record not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateDeployment(id, body);
+    const updated = await dataStore.updateDeployment(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Deployment record not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteDeployment(id);
+    const deleted = await dataStore.deleteDeployment(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Deployment record not found' } },

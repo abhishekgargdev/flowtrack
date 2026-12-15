@@ -3,8 +3,8 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const environments = dataStore.getEnvironments();
-    const deployments = dataStore.getDeployments();
+    const environments = await dataStore.getEnvironments();
+    const deployments = await dataStore.getDeployments();
     return NextResponse.json({
       success: true,
       data: {
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const env = dataStore.createEnvironment(body);
+    const env = await dataStore.createEnvironment(body);
     return NextResponse.json(
       { success: true, data: env, message: `Environment ${env.name} created successfully` },
       { status: 201 }

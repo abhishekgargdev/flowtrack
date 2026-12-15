@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const ticket = dataStore.getTicketById(id);
+    const ticket = await dataStore.getTicketById(id);
     if (!ticket) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateTicket(id, body);
+    const updated = await dataStore.updateTicket(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteTicket(id);
+    const deleted = await dataStore.deleteTicket(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Ticket not found' } },

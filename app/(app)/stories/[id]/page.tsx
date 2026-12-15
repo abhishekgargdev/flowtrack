@@ -64,7 +64,7 @@ export default function StoryDetailPage() {
   const [isAddChildModalOpen, setIsAddChildModalOpen] = useState(false);
   const [childStageSelect, setChildStageSelect] = useState('Development');
   const [childTitleInput, setChildTitleInput] = useState('');
-  const [childAssigneeInput, setChildAssigneeInput] = useState('Abhishek Garg');
+  const [childAssigneeInput, setChildAssigneeInput] = useState('');
   const [childPlanStart, setChildPlanStart] = useState('');
   const [childPlanEnd, setChildPlanEnd] = useState('');
   const [childAdoInput, setChildAdoInput] = useState('');
@@ -143,7 +143,7 @@ export default function StoryDetailPage() {
     setChildStageSelect(defaultStage);
     const rootTitle = story.rootParentTitle || story.title;
     setChildTitleInput(`${defaultStage} _ ${rootTitle}`);
-    setChildAssigneeInput(story.assignedToName || story.developedBy || 'Abhishek Garg');
+    setChildAssigneeInput(story.assignedToName || story.developedBy || '');
     setChildPlanStart(story.plannedStart);
     setChildPlanEnd(story.plannedEnd);
     const baseNum = parseInt(story.storyId.replace(/\D/g, '') || '1040', 10);
@@ -173,10 +173,10 @@ export default function StoryDetailPage() {
         stageName: childStageSelect,
         gitBranch: singleBranch,
         storyBranch: singleBranch,
-        repository: story.repository || 'flowtrack-web',
-        assignedTo: 'person-1',
-        assignedToName: childAssigneeInput.trim() || 'Abhishek Garg',
-        developedBy: childAssigneeInput.trim() || 'Abhishek Garg',
+        repository: story.repository || '',
+        assignedTo: '',
+        assignedToName: childAssigneeInput.trim() || 'Unassigned',
+        developedBy: childAssigneeInput.trim() || 'Unassigned',
         plannedStart: childPlanStart,
         plannedEnd: childPlanEnd,
         azureDevOpsId: childAdoInput.trim() || undefined,
@@ -409,7 +409,7 @@ export default function StoryDetailPage() {
           </div>
 
           <div className="text-[11px] text-muted-color pt-1 flex items-center gap-2">
-            <span>Repo: <strong className="font-mono text-secondary-color">{story.repository || 'flowtrack-web'}</strong></span>
+            <span>Repo: <strong className="font-mono text-secondary-color">{story.repository || '—'}</strong></span>
             <span>·</span>
             <span>Pull requests are created independently per stage (DEV, UAT, Staging, PROD).</span>
           </div>
@@ -421,7 +421,7 @@ export default function StoryDetailPage() {
             <div className="text-muted-color text-[11px]">Developed By / Assigned To</div>
             <div className="font-semibold text-primary-color flex items-center gap-1.5 mt-0.5">
               <User className="w-3.5 h-3.5 text-brand" />
-              <span>{story.assignedToName || story.developedBy || story.primaryOwnerName || 'Abhishek Garg'}</span>
+              <span>{story.assignedToName || story.developedBy || story.primaryOwnerName || 'Unassigned'}</span>
             </div>
           </div>
 
@@ -446,7 +446,7 @@ export default function StoryDetailPage() {
           <div>
             <div className="text-muted-color text-[11px]">Azure DevOps Details</div>
             <div className="font-mono text-primary-color mt-0.5 flex items-center gap-2">
-              <span className="text-blue-400 font-semibold">{story.azureDevOpsId || 'AB#1040'}</span>
+              <span className="text-blue-400 font-semibold">{story.azureDevOpsId || '—'}</span>
               <span className="text-muted-color font-sans text-[11px]">({story.storyPoints || 5} pts)</span>
             </div>
           </div>
@@ -626,7 +626,7 @@ export default function StoryDetailPage() {
 
                       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-color">
                         <span>
-                          Developer: <strong className="text-secondary-color">{relStory.assignedToName || relStory.developedBy || 'Abhishek Garg'}</strong>
+                          Developer: <strong className="text-secondary-color">{relStory.assignedToName || relStory.developedBy || 'Unassigned'}</strong>
                         </span>
                         <span>·</span>
                         <span className="font-mono">Plan: {relStory.plannedStart} → {relStory.plannedEnd}</span>

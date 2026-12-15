@@ -4,8 +4,8 @@ import { BarChart3, CheckCircle2, Clock, AlertTriangle, Layers } from 'lucide-re
 
 export const dynamic = 'force-dynamic';
 
-export default function ReportsPage() {
-  const reports = dataStore.getReportsData();
+export default async function ReportsPage() {
+  const reports = await dataStore.getReportsData();
   const maxStageCount = Math.max(1, ...reports.stageDistribution.map((s) => s.count));
 
   return (
@@ -58,20 +58,24 @@ export default function ReportsPage() {
         <div className="rounded-xl border border-subtle bg-surface p-5 space-y-4">
           <h3 className="text-sm font-semibold text-primary-color">Stories by Delivery Stage</h3>
           <div className="space-y-2.5">
-            {reports.stageDistribution.map((item, i) => (
-              <div key={i} className="space-y-1 text-xs">
-                <div className="flex justify-between text-secondary-color">
-                  <span>{item.stage}</span>
-                  <span className="font-mono text-primary-color font-semibold">{item.count}</span>
+            {reports.stageDistribution.length === 0 ? (
+              <p className="text-xs text-muted-color py-4 text-center">No stories in database yet.</p>
+            ) : (
+              reports.stageDistribution.map((item, i) => (
+                <div key={i} className="space-y-1 text-xs">
+                  <div className="flex justify-between text-secondary-color">
+                    <span>{item.stage}</span>
+                    <span className="font-mono text-primary-color font-semibold">{item.count}</span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
+                    <div
+                      className="h-full bg-brand rounded-full"
+                      style={{ width: `${Math.min(100, (item.count / maxStageCount) * 100)}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
-                  <div
-                    className="h-full bg-brand rounded-full"
-                    style={{ width: `${Math.min(100, (item.count / maxStageCount) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
 
@@ -79,19 +83,23 @@ export default function ReportsPage() {
         <div className="rounded-xl border border-subtle bg-surface p-5 space-y-4">
           <h3 className="text-sm font-semibold text-primary-color">Active Load by Functional Team</h3>
           <div className="divide-y divide-subtle">
-            {reports.teamVelocity.map((t, idx) => (
-              <div key={idx} className="py-2.5 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono px-1.5 py-0.5 rounded bg-surface-subtle border border-subtle text-brand text-[11px]">
-                    {t.code}
+            {reports.teamVelocity.length === 0 ? (
+              <p className="text-xs text-muted-color py-4 text-center">No functional teams configured yet.</p>
+            ) : (
+              reports.teamVelocity.map((t, idx) => (
+                <div key={idx} className="py-2.5 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono px-1.5 py-0.5 rounded bg-surface-subtle border border-subtle text-brand text-[11px]">
+                      {t.code}
+                    </span>
+                    <span className="text-primary-color font-medium">{t.team}</span>
+                  </div>
+                  <span className="font-mono font-semibold text-primary-color">
+                    {t.activeStories} active stories
                   </span>
-                  <span className="text-primary-color font-medium">{t.team}</span>
                 </div>
-                <span className="font-mono font-semibold text-primary-color">
-                  {t.activeStories} active stories
-                </span>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </div>

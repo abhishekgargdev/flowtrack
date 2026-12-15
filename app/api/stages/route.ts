@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
     const environment = searchParams.get('environment') || undefined;
     const search = searchParams.get('search') || undefined;
 
-    const stages = dataStore.getMasterStages({ environment, search });
+    const stages = await dataStore.getMasterStages({ environment, search });
     return NextResponse.json({
       success: true,
       data: stages,
@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const newStage = dataStore.createMasterStage(body);
+    const newStage = await dataStore.createMasterStage(body);
     return NextResponse.json(
       {
         success: true,

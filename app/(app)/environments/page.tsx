@@ -5,9 +5,11 @@ import { Server } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 
-export default function EnvironmentsPage() {
-  const environments = dataStore.getEnvironments();
-  const deployments = dataStore.getDeployments();
+export default async function EnvironmentsPage() {
+  const [environments, deployments] = await Promise.all([
+    dataStore.getEnvironments(),
+    dataStore.getDeployments(),
+  ]);
 
   return (
     <div className="space-y-6">

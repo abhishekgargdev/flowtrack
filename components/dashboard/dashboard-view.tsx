@@ -46,10 +46,10 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-secondary-color" suppressHydrationWarning>{todayStr}</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-primary-color">
-            Good Morning, Abhishek
+            Delivery Command Center
           </h1>
           <p className="text-xs text-secondary-color">
-            You have <strong className="text-primary-color">{kpis?.dueTodayCount || 3} items</strong> due today and <strong className="text-amber-400">{kpis?.overdueCount || 4} items</strong> requiring attention.
+            You have <strong className="text-primary-color">{kpis?.dueTodayCount ?? 0} items</strong> due today and <strong className="text-amber-400">{kpis?.overdueCount ?? 0} items</strong> requiring attention.
           </p>
         </div>
 
@@ -59,7 +59,7 @@ export function DashboardView({ data }: DashboardViewProps) {
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-brand text-white text-xs font-medium shadow-sm hover:opacity-95 transition-opacity shrink-0"
         >
           <SunMedium className="w-4 h-4" />
-          <span>Open My Day Planner ({dayOverview?.remaining || 4} left)</span>
+          <span>Open My Day Planner ({dayOverview?.remaining ?? 0} left)</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </div>
@@ -71,7 +71,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Active Stories</span>
             <Layers className="w-4 h-4 text-brand" />
           </div>
-          <div className="text-2xl font-bold font-mono text-primary-color">{kpis?.activeStoriesCount || 12}</div>
+          <div className="text-2xl font-bold font-mono text-primary-color">{kpis?.activeStoriesCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">In pipeline</div>
         </div>
 
@@ -80,7 +80,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Due Today</span>
             <Clock className="w-4 h-4 text-sky-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-sky-400">{kpis?.dueTodayCount || 3}</div>
+          <div className="text-2xl font-bold font-mono text-sky-400">{kpis?.dueTodayCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">Target signoffs</div>
         </div>
 
@@ -89,7 +89,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Overdue</span>
             <AlertTriangle className="w-4 h-4 text-rose-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-rose-400">{kpis?.overdueCount || 4}</div>
+          <div className="text-2xl font-bold font-mono text-rose-400">{kpis?.overdueCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">Require follow-up</div>
         </div>
 
@@ -98,7 +98,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Blocked</span>
             <ShieldAlert className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-amber-400">{kpis?.blockedCount || 2}</div>
+          <div className="text-2xl font-bold font-mono text-amber-400">{kpis?.blockedCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">Action needed</div>
         </div>
 
@@ -107,7 +107,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Due This Week</span>
             <Calendar className="w-4 h-4 text-indigo-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-primary-color">{kpis?.dueThisWeekCount || 8}</div>
+          <div className="text-2xl font-bold font-mono text-primary-color">{kpis?.dueThisWeekCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">Scheduled milestones</div>
         </div>
 
@@ -116,7 +116,7 @@ export function DashboardView({ data }: DashboardViewProps) {
             <span className="text-xs font-medium">Go Live Soon</span>
             <Rocket className="w-4 h-4 text-emerald-400" />
           </div>
-          <div className="text-2xl font-bold font-mono text-emerald-400">{kpis?.goLiveSoonCount || 3}</div>
+          <div className="text-2xl font-bold font-mono text-emerald-400">{kpis?.goLiveSoonCount ?? 0}</div>
           <div className="text-[11px] text-secondary-color">Within 7 days</div>
         </div>
       </div>
@@ -141,7 +141,10 @@ export function DashboardView({ data }: DashboardViewProps) {
             </div>
 
             <div className="divide-y divide-subtle">
-              {attentionItems?.slice(0, 4).map((item: any) => (
+              {(!attentionItems || attentionItems.length === 0) ? (
+                <p className="py-4 text-xs text-muted-color text-center">No overdue or blocked deliverables.</p>
+              ) : (
+                attentionItems.slice(0, 4).map((item: any) => (
                 <div key={item.id} className="py-3 flex items-center justify-between gap-3 text-xs">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
@@ -169,7 +172,8 @@ export function DashboardView({ data }: DashboardViewProps) {
                     Open Ladder
                   </Link>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </div>
 
@@ -189,7 +193,10 @@ export function DashboardView({ data }: DashboardViewProps) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {storiesHealth?.map((story: any) => (
+              {(!storiesHealth || storiesHealth.length === 0) ? (
+                <p className="col-span-full py-4 text-xs text-muted-color text-center">No stories tracked in the database yet.</p>
+              ) : (
+                storiesHealth.map((story: any) => (
                 <Link
                   key={story.id}
                   href={`/stories/${story.id}`}
@@ -222,7 +229,8 @@ export function DashboardView({ data }: DashboardViewProps) {
                     <span className="line-clamp-1">{story.nextAction}</span>
                   </div>
                 </Link>
-              ))}
+              ))
+              )}
             </div>
           </div>
 
@@ -262,12 +270,16 @@ export function DashboardView({ data }: DashboardViewProps) {
             </p>
 
             <div className="space-y-2 pt-1">
-              {dailyBrief?.map((item: string, i: number) => (
+              {(!dailyBrief || dailyBrief.length === 0) ? (
+                <p className="text-xs text-muted-color py-2">No pending items in today&apos;s brief.</p>
+              ) : (
+                dailyBrief.map((item: string, i: number) => (
                 <div key={i} className="flex items-start gap-2.5 p-2 rounded-lg bg-surface border border-subtle text-xs">
                   <span className="font-mono text-brand font-bold shrink-0">{i + 1}.</span>
                   <span className="text-primary-color leading-snug">{item}</span>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </div>
 
@@ -281,7 +293,10 @@ export function DashboardView({ data }: DashboardViewProps) {
             </div>
 
             <div className="space-y-3 text-xs">
-              {recentActivity?.map((act: any) => (
+              {(!recentActivity || recentActivity.length === 0) ? (
+                <p className="text-xs text-muted-color py-2">No recent activity logged yet.</p>
+              ) : (
+                recentActivity.map((act: any) => (
                 <div key={act.id} className="space-y-1 pb-2 border-b border-subtle last:border-0 last:pb-0">
                   <div className="flex items-center justify-between text-[11px] text-muted-color">
                     <span className="font-medium text-primary-color">{act.user}</span>
@@ -291,7 +306,8 @@ export function DashboardView({ data }: DashboardViewProps) {
                   </div>
                   <p className="text-secondary-color leading-snug">{act.action}</p>
                 </div>
-              ))}
+              ))
+              )}
             </div>
           </div>
         </div>

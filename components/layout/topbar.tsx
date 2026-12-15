@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Search, Plus, Palette, Bell, Command, User, Check, GitPullRequest, Menu, GitBranch } from 'lucide-react';
 import { useTheme } from '@/components/theme/theme-context';
@@ -14,6 +14,24 @@ export function Topbar() {
   const { toggleMobileNav } = useNavigation();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isQuickCreateOpen, setIsQuickCreateOpen] = useState(false);
+  const [envStatusLabel, setEnvStatusLabel] = useState('Checking...');
+
+  useEffect(() => {
+    fetch('/api/environments')
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.success && Array.isArray(res.data?.environments)) {
+          const envs = res.data.environments;
+          if (envs.length === 0) {
+            setEnvStatusLabel('No Envs');
+          } else {
+            const healthyCount = envs.filter((e: { status: string }) => e.status === 'HEALTHY').length;
+            setEnvStatusLabel(`${healthyCount}/${envs.length} Healthy`);
+          }
+        }
+      })
+      .catch(() => setEnvStatusLabel('Offline'));
+  }, []);
 
   return (
     <>
@@ -85,16 +103,16 @@ export function Topbar() {
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-subtle bg-surface-subtle text-[11px] font-mono">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span className="text-muted-color">ENV:</span>
-            <span className="text-primary-color font-semibold">N2P Live</span>
+            <span className="text-primary-color font-semibold">{envStatusLabel}</span>
           </div>
 
           {/* User Profile */}
           <div className="flex items-center gap-2 pl-1 border-l border-subtle">
             <div className="w-8 h-8 rounded-full bg-surface-elevated border border-subtle flex items-center justify-center text-xs font-semibold text-primary-color">
-              AG
+              FT
             </div>
             <div className="hidden md:block text-left text-xs leading-tight">
-              <div className="font-medium text-primary-color truncate max-w-[100px]">Abhishek Garg</div>
+              <div className="font-medium text-primary-color truncate max-w-[100px]">FlowTrack</div>
               <div className="text-[10px] text-muted-color">Delivery Lead</div>
             </div>
           </div>

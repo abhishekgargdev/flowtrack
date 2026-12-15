@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const people = dataStore.getPeople();
+    const people = await dataStore.getPeople();
     return NextResponse.json({ success: true, data: people });
   } catch (error) {
     return NextResponse.json(
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const person = dataStore.createPerson(body);
+    const person = await dataStore.createPerson(body);
     return NextResponse.json(
       { success: true, data: person, message: `Team member ${person.name} created successfully` },
       { status: 201 }

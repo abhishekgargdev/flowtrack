@@ -8,7 +8,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const task = dataStore.getDailyTaskById(id);
+    const task = await dataStore.getDailyTaskById(id);
     if (!task) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -31,7 +31,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateDailyTask(id, body);
+    const updated = await dataStore.updateDailyTask(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -39,7 +39,7 @@ export async function PATCH(
       );
     }
 
-    const allTasks = dataStore.getDailyTasks(updated.date);
+    const allTasks = await dataStore.getDailyTasks(updated.date);
     const overview = calculateDayOverview(allTasks);
 
     return NextResponse.json({
@@ -64,9 +64,9 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const task = dataStore.getDailyTaskById(id);
+    const task = await dataStore.getDailyTaskById(id);
     const date = task?.date;
-    const deleted = dataStore.deleteDailyTask(id);
+    const deleted = await dataStore.deleteDailyTask(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Daily task not found' } },
@@ -74,7 +74,7 @@ export async function DELETE(
       );
     }
 
-    const allTasks = dataStore.getDailyTasks(date);
+    const allTasks = await dataStore.getDailyTasks(date);
     const overview = calculateDayOverview(allTasks);
 
     return NextResponse.json({

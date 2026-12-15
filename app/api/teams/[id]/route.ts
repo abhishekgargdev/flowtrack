@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const team = dataStore.getTeamById(id);
+    const team = await dataStore.getTeamById(id);
     if (!team) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const updated = dataStore.updateTeam(id, body);
+    const updated = await dataStore.updateTeam(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteTeam(id);
+    const deleted = await dataStore.deleteTeam(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Functional team not found' } },

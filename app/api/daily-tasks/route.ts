@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const date = searchParams.get('date') || undefined;
 
-    const tasks = dataStore.getDailyTasks(date);
+    const tasks = await dataStore.getDailyTasks(date);
     const overview = calculateDayOverview(tasks);
 
     return NextResponse.json({
@@ -36,8 +36,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const newTask = dataStore.createDailyTask(body);
-    const allTasks = dataStore.getDailyTasks(newTask.date);
+    const newTask = await dataStore.createDailyTask(body);
+    const allTasks = await dataStore.getDailyTasks(newTask.date);
     const overview = calculateDayOverview(allTasks);
 
     return NextResponse.json(

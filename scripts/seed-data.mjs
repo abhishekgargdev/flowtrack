@@ -1,22 +1,6 @@
-import {
-  FunctionalTeam,
-  DailyTask,
-  UserStory,
-  StoryStage,
-  StoryStatus,
-  Ticket,
-  QuickTask,
-  Release,
-  EnvironmentInfo,
-  DeploymentRecord,
-  Person,
-  Reminder,
-  StageTemplate,
-  ActivityLog,
-  MasterStage,
-} from '@/types';
+const TODAY = new Date().toISOString().split('T')[0];
 
-export const INITIAL_MASTER_STAGES: MasterStage[] = [
+export const INITIAL_MASTER_STAGES = [
   {
     id: 'mstg-1',
     name: 'Partner Discussion',
@@ -163,7 +147,7 @@ export const INITIAL_MASTER_STAGES: MasterStage[] = [
   },
 ];
 
-export const INITIAL_FUNCTIONAL_TEAMS: FunctionalTeam[] = [
+export const INITIAL_FUNCTIONAL_TEAMS = [
   {
     id: 'team-be',
     name: 'Backend Engineering',
@@ -243,7 +227,7 @@ export const INITIAL_FUNCTIONAL_TEAMS: FunctionalTeam[] = [
   },
 ];
 
-export const INITIAL_PEOPLE: Person[] = [
+export const INITIAL_PEOPLE = [
   {
     id: 'person-1',
     name: 'Abhishek Garg',
@@ -346,7 +330,7 @@ export const INITIAL_PEOPLE: Person[] = [
   },
 ];
 
-export const INITIAL_DAILY_TASKS: DailyTask[] = [
+export const INITIAL_DAILY_TASKS = [
   {
     id: 'dt-1',
     title: 'Validate US-1042 N2P build deployment & execute payment gateway tests',
@@ -355,7 +339,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     priority: 'CRITICAL',
     estimatedMinutes: 45,
     completed: false,
-    date: '2026-10-05',
+    date: TODAY,
     storyId: 'story-1',
     storyNumber: 'US-1042',
     stageName: 'N2P Testing',
@@ -377,7 +361,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     priority: 'HIGH',
     estimatedMinutes: 30,
     completed: false,
-    date: '2026-10-05',
+    date: TODAY,
     storyId: 'story-1',
     storyNumber: 'US-1042',
     stageName: 'Code Review',
@@ -395,7 +379,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     priority: 'HIGH',
     estimatedMinutes: 20,
     completed: false,
-    date: '2026-10-05',
+    date: TODAY,
     storyId: 'story-3',
     storyNumber: 'US-1047',
     stageName: 'Business UAT',
@@ -413,7 +397,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     priority: 'MEDIUM',
     estimatedMinutes: 30,
     completed: false,
-    date: '2026-10-05',
+    date: TODAY,
     storyId: 'story-5',
     storyNumber: 'US-1051',
     stageName: 'Development',
@@ -430,7 +414,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     priority: 'MEDIUM',
     estimatedMinutes: 25,
     completed: false,
-    date: '2026-10-05',
+    date: TODAY,
     tag: 'Release',
     checklist: [],
   },
@@ -443,7 +427,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
     estimatedMinutes: 30,
     completed: true,
     completedAt: '2026-10-05T09:15:00Z',
-    date: '2026-10-05',
+    date: TODAY,
     storyId: 'story-3',
     storyNumber: 'US-1047',
     stageName: 'IT UAT',
@@ -455,7 +439,7 @@ export const INITIAL_DAILY_TASKS: DailyTask[] = [
   },
 ];
 
-export const INITIAL_RELEASES: Release[] = [
+export const INITIAL_RELEASES = [
   {
     id: 'rel-1',
     releaseId: 'REL-2026.09',
@@ -509,7 +493,7 @@ export const INITIAL_RELEASES: Release[] = [
   },
 ];
 
-export const INITIAL_ENVIRONMENTS: EnvironmentInfo[] = [
+export const INITIAL_ENVIRONMENTS = [
   {
     code: 'DEV',
     name: 'Development Sandbox',
@@ -584,7 +568,7 @@ export const INITIAL_ENVIRONMENTS: EnvironmentInfo[] = [
   },
 ];
 
-export const INITIAL_DEPLOYMENTS: DeploymentRecord[] = [
+export const INITIAL_DEPLOYMENTS = [
   {
     id: 'dep-1',
     environmentCode: 'N2P',
@@ -644,7 +628,7 @@ export const INITIAL_DEPLOYMENTS: DeploymentRecord[] = [
   },
 ];
 
-export const INITIAL_QUICK_TASKS: QuickTask[] = [
+export const INITIAL_QUICK_TASKS = [
   {
     id: 'qt-1',
     taskId: 'QT-0087',
@@ -919,7 +903,7 @@ export const INITIAL_QUICK_TASKS: QuickTask[] = [
 ];
 
 // Helper to build the standard 12 sequential delivery stages for FlowTrack
-export function createStandardStages(storyId: string, overrides: Partial<StoryStage>[] = []): StoryStage[] {
+export function createStandardStages(storyId, overrides = []) {
   const stageDefs = [
     { code: '01', name: 'Partner Discussion', env: 'NONE', team: 'team-biz', teamName: 'Business & Product UAT', teamColor: 'SLATE', days: 2 },
     {
@@ -957,7 +941,7 @@ export function createStandardStages(storyId: string, overrides: Partial<StorySt
       stageId,
       name: ds.name,
       order: ds.order,
-      status: (custom.status === 'COMPLETED' ? 'COMPLETED' : (custom.status === 'IN_PROGRESS' && sIdx === 0 ? 'COMPLETED' : 'IN_PROGRESS')) as StoryStatus,
+      status: (custom.status === 'COMPLETED' ? 'COMPLETED' : (custom.status === 'IN_PROGRESS' && sIdx === 0 ? 'COMPLETED' : 'IN_PROGRESS')),
       assignedTo: 'person-1',
       assignedToName: 'Abhishek Garg',
       plannedStart: '2026-09-04',
@@ -972,7 +956,7 @@ export function createStandardStages(storyId: string, overrides: Partial<StorySt
       name: def.name,
       code: custom.code !== undefined ? custom.code : def.code,
       order,
-      status: (custom.status || 'NOT_STARTED') as StoryStage['status'],
+      status: (custom.status || 'NOT_STARTED'),
       ownerId: custom.ownerId || 'person-1',
       ownerName: custom.ownerName || 'Abhishek Garg',
       teamId: custom.teamId || def.team,
@@ -983,7 +967,7 @@ export function createStandardStages(storyId: string, overrides: Partial<StorySt
       actualStart: custom.actualStart,
       actualEnd: custom.actualEnd,
       delayDays: custom.delayDays || 0,
-      environment: (custom.environment || def.env) as StoryStage['environment'],
+      environment: (custom.environment || def.env),
       branch: custom.branch,
       repository: 'flowtrack-monorepo',
       prNumber: custom.prNumber,
@@ -1006,7 +990,7 @@ export function createStandardStages(storyId: string, overrides: Partial<StorySt
 }
 
 // 10 Detailed User Stories
-export const INITIAL_STORIES: UserStory[] = [
+export const INITIAL_STORIES = [
   {
     id: 'story-1',
     storyId: 'US-1040',
@@ -1809,7 +1793,7 @@ export const INITIAL_STORIES: UserStory[] = [
   },
 ];
 
-export const INITIAL_TICKETS: Ticket[] = [
+export const INITIAL_TICKETS = [
   {
     id: 'tk-1',
     ticketId: 'TK-2041',
@@ -1916,7 +1900,7 @@ export const INITIAL_TICKETS: Ticket[] = [
   },
 ];
 
-export const INITIAL_REMINDERS: Reminder[] = [
+export const INITIAL_REMINDERS = [
   {
     id: 'rem-1',
     title: 'Follow up on Business UAT signoff for US-1047 (Checkout Flow)',
@@ -1985,7 +1969,7 @@ export const INITIAL_REMINDERS: Reminder[] = [
   },
 ];
 
-export const INITIAL_TEMPLATES: StageTemplate[] = [
+export const INITIAL_TEMPLATES = [
   {
     id: 'tpl-1',
     name: 'Standard Software Product Delivery (12 Stages)',
@@ -2022,7 +2006,7 @@ export const INITIAL_TEMPLATES: StageTemplate[] = [
   },
 ];
 
-export const INITIAL_ACTIVITY_LOGS: ActivityLog[] = [
+export const INITIAL_ACTIVITY_LOGS = [
   {
     id: 'act-1',
     user: 'Abhishek Garg',

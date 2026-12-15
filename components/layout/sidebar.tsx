@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useNavigation } from '@/components/layout/navigation-context';
@@ -46,6 +46,25 @@ const NAV_ITEMS = [
 ];
 
 function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; pathname: string }) {
+  const [pipelineStats, setPipelineStats] = useState<{ completionRate: number; totalStories: number }>({
+    completionRate: 0,
+    totalStories: 0,
+  });
+
+  useEffect(() => {
+    fetch('/api/reports')
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.success && res.data?.overview) {
+          setPipelineStats({
+            completionRate: res.data.overview.completionRate ?? 0,
+            totalStories: res.data.overview.totalStories ?? 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, [pathname]);
+
   return (
     <div className="flex flex-col h-full bg-surface border-r border-subtle">
       {/* Brand Header */}
@@ -120,11 +139,11 @@ function NavContent({ onCloseMobile, pathname }: { onCloseMobile?: () => void; p
             <span className="font-mono text-emerald-400 font-medium">DEV → PROD</span>
           </div>
           <div className="w-full bg-surface-elevated rounded-full h-1.5 overflow-hidden">
-            <div className="bg-brand h-1.5 rounded-full" style={{ width: '78%' }} />
+            <div className="bg-brand h-1.5 rounded-full transition-all" style={{ width: `${pipelineStats.completionRate}%` }} />
           </div>
           <div className="flex justify-between items-center text-[10px] text-muted-color mt-1">
-            <span>Sprint 2026.09-B</span>
-            <span className="tabular-nums font-mono">78%</span>
+            <span>{pipelineStats.totalStories} Stories Tracked</span>
+            <span className="tabular-nums font-mono">{pipelineStats.completionRate}%</span>
           </div>
         </div>
       </div>

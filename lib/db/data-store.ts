@@ -17,48 +17,131 @@ import {
   Priority,
   MasterStage,
 } from '@/types';
+import { connectToDatabase, isMongoDBConfigured } from './mongoose';
 import {
-  INITIAL_STORIES,
-  INITIAL_FUNCTIONAL_TEAMS,
-  INITIAL_DAILY_TASKS,
-  INITIAL_TICKETS,
-  INITIAL_QUICK_TASKS,
-  INITIAL_RELEASES,
-  INITIAL_ENVIRONMENTS,
-  INITIAL_DEPLOYMENTS,
-  INITIAL_PEOPLE,
-  INITIAL_REMINDERS,
-  INITIAL_TEMPLATES,
-  INITIAL_ACTIVITY_LOGS,
-  INITIAL_MASTER_STAGES,
-  createStandardStages,
-} from './mock-data';
-import { calculateStoryProgress, calculateDelay, calculateStoryHealth, calculateDayOverview } from '../calculations';
+  FunctionalTeamModel,
+  MasterStageModel,
+  StageTemplateModel,
+  EnvironmentModel,
+  DailyTaskModel,
+  UserStoryModel,
+  TicketModel,
+  QuickTaskModel,
+  ReleaseModel,
+  DeploymentModel,
+  PersonModel,
+  ReminderModel,
+  ActivityLogModel,
+} from './models';
+import {
+  calculateStoryProgress,
+  calculateDelay,
+  calculateStoryHealth,
+  calculateDayOverview,
+  buildStandardStages,
+} from '../calculations';
 
-// In-memory persistent state holder for seamless runtime execution
-class MemoryDataStore {
-  teams: FunctionalTeam[] = [...INITIAL_FUNCTIONAL_TEAMS];
-  stories: UserStory[] = [...INITIAL_STORIES];
-  dailyTasks: DailyTask[] = [...INITIAL_DAILY_TASKS];
-  tickets: Ticket[] = [...INITIAL_TICKETS];
-  quickTasks: QuickTask[] = [...INITIAL_QUICK_TASKS];
-  releases: Release[] = [...INITIAL_RELEASES];
-  environments: EnvironmentInfo[] = [...INITIAL_ENVIRONMENTS];
-  deployments: DeploymentRecord[] = [...INITIAL_DEPLOYMENTS];
-  people: Person[] = [...INITIAL_PEOPLE];
-  reminders: Reminder[] = [...INITIAL_REMINDERS];
-  templates: StageTemplate[] = [...INITIAL_TEMPLATES];
-  masterStages: MasterStage[] = [...INITIAL_MASTER_STAGES];
-  activityLogs: ActivityLog[] = [...INITIAL_ACTIVITY_LOGS];
+function stripMongoMeta<T>(doc: unknown): T {
+  if (!doc || typeof doc !== 'object') return doc as T;
+  if (Array.isArray(doc)) {
+    return doc.map((item) => stripMongoMeta(item)) as unknown as T;
+  }
+  const obj = { ...(doc as Record<string, unknown>) };
+  delete obj._id;
+  delete obj.__v;
+  return obj as T;
+}
 
-  constructor() {
-    // Recalculate story stats on init
-    this.refreshCalculatedFields();
+function hydrateStoryMetrics(story: UserStory): UserStory {
+  const next = { ...story };
+  if (next.stages && next.stages.length > 0) {
+    next.progress = calculateStoryProgress(next.stages);
+    next.health = calculateStoryHealth(next, next.stages);
+    next.delayDays = calculateDelay(next.plannedEnd, next.actualEnd);
+  }
+  return next;
+}
+
+class MongoDataStore {
+  private async ensureDb(): Promise<boolean> {
+    const res = await connectToDatabase();
+    return res.isConnected;
+  }
+
+  private async requireDb(): Promise<void> {
+    const res = await connectToDatabase();
+    if (!res.isConnected) {
+      throw new Error(res.error || 'MongoDB is not connected. Configure MONGODB_URI in .env.');
+    }
+  }
+
+  async getRuntimeStatus() {
+    const configured = isMongoDBConfigured();
+    const conn = await connectToDatabase();
+    if (!conn.isConnected) {
+      return {
+        isConfigured: configured,
+        isConnected: false,
+        dbName: process.env.MONGODB_DB_NAME || 'flowtrack',
+        error: conn.error,
+        counts: {
+          stories: 0,
+          stages: 0,
+          masterStages: 0,
+          teams: 0,
+          environments: 0,
+          dailyTasks: 0,
+          quickTasks: 0,
+          releases: 0,
+          people: 0,
+          reminders: 0,
+        },
+      };
+    }
+
+    const [stories, masterStages, teams, environments, dailyTasks, quickTasks, releases, people, reminders] =
+      await Promise.all([
+        UserStoryModel.find({}, { stages: 1 }).lean(),
+        MasterStageModel.countDocuments(),
+        FunctionalTeamModel.countDocuments(),
+        EnvironmentModel.countDocuments(),
+        DailyTaskModel.countDocuments(),
+        QuickTaskModel.countDocuments(),
+        ReleaseModel.countDocuments(),
+        PersonModel.countDocuments(),
+        ReminderModel.countDocuments(),
+      ]);
+
+    const totalStages = stories.reduce(
+      (sum, s) => sum + (Array.isArray((s as { stages?: unknown[] }).stages) ? (s as { stages: unknown[] }).stages.length : 0),
+      0
+    );
+
+    return {
+      isConfigured: configured,
+      isConnected: true,
+      dbName: process.env.MONGODB_DB_NAME || 'flowtrack',
+      counts: {
+        stories: stories.length,
+        stages: totalStages,
+        masterStages,
+        teams,
+        environments,
+        dailyTasks,
+        quickTasks,
+        releases,
+        people,
+        reminders,
+      },
+    };
   }
 
   // --- MASTER DELIVERY STAGES CATALOG ---
-  getMasterStages(filters?: { environment?: string; active?: boolean; search?: string }): MasterStage[] {
-    let list = [...this.masterStages];
+  async getMasterStages(filters?: { environment?: string; active?: boolean; search?: string }): Promise<MasterStage[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await MasterStageModel.find().sort({ order: 1 }).lean();
+    let list = stripMongoMeta<MasterStage[]>(docs);
+
     if (filters) {
       if (filters.environment && filters.environment !== 'ALL') {
         list = list.filter((s) => s.environment === filters.environment);
@@ -77,15 +160,21 @@ class MemoryDataStore {
         );
       }
     }
-    return list.sort((a, b) => a.order - b.order);
+    return list;
   }
 
-  getMasterStageById(id: string): MasterStage | undefined {
-    return this.masterStages.find((s) => s.id === id || s.code.toUpperCase() === id.toUpperCase());
+  async getMasterStageById(id: string): Promise<MasterStage | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await MasterStageModel.findOne({
+      $or: [{ id }, { code: id.toUpperCase() }],
+    }).lean();
+    return doc ? stripMongoMeta<MasterStage>(doc) : null;
   }
 
-  createMasterStage(data: Partial<MasterStage>): MasterStage {
-    const nextOrder = data.order || this.masterStages.length + 1;
+  async createMasterStage(data: Partial<MasterStage>): Promise<MasterStage> {
+    await this.requireDb();
+    const existingCount = await MasterStageModel.countDocuments();
+    const nextOrder = data.order || existingCount + 1;
     const code = (data.code || data.name?.substring(0, 4) || `STG${nextOrder}`).toUpperCase().trim();
     const id = `mstg-${Date.now().toString(36)}`;
     const newStage: MasterStage = {
@@ -101,50 +190,50 @@ class MemoryDataStore {
       active: data.active !== undefined ? data.active : true,
       createdAt: new Date().toISOString(),
     };
-    this.masterStages.push(newStage);
-    this.masterStages.sort((a, b) => a.order - b.order);
-
-    this.logActivity({
-      user: 'Current User',
+    await MasterStageModel.create(newStage);
+    await this.logActivity({
+      user: 'System',
       action: `Created delivery stage checkpoint: ${newStage.name} (${newStage.code})`,
       entity: 'STAGE',
       entityId: newStage.id,
       entityTitle: newStage.name,
     });
-
     return newStage;
   }
 
-  updateMasterStage(id: string, updates: Partial<MasterStage>): MasterStage | null {
-    const idx = this.masterStages.findIndex((s) => s.id === id || s.code.toUpperCase() === id.toUpperCase());
-    if (idx === -1) return null;
-    const old = this.masterStages[idx];
-    const updated: MasterStage = {
-      ...old,
+  async updateMasterStage(id: string, updates: Partial<MasterStage>): Promise<MasterStage | null> {
+    await this.requireDb();
+    const existing = await this.getMasterStageById(id);
+    if (!existing) return null;
+    const updatedPayload = {
       ...updates,
-      code: updates.code ? updates.code.toUpperCase().trim() : old.code,
+      code: updates.code ? updates.code.toUpperCase().trim() : existing.code,
     };
-    this.masterStages[idx] = updated;
-    this.masterStages.sort((a, b) => a.order - b.order);
-
-    this.logActivity({
-      user: 'Current User',
+    const doc = await MasterStageModel.findOneAndUpdate(
+      { id: existing.id },
+      { $set: updatedPayload },
+      { new: true }
+    ).lean();
+    if (!doc) return null;
+    const updated = stripMongoMeta<MasterStage>(doc);
+    await this.logActivity({
+      user: 'System',
       action: `Updated delivery stage ${updated.name}`,
       entity: 'STAGE',
       entityId: updated.id,
       entityTitle: updated.name,
     });
-
     return updated;
   }
 
-  deleteMasterStage(id: string): boolean {
-    const initialLen = this.masterStages.length;
-    const target = this.masterStages.find((s) => s.id === id || s.code.toUpperCase() === id.toUpperCase());
-    this.masterStages = this.masterStages.filter((s) => s.id !== id && s.code.toUpperCase() !== id.toUpperCase());
-    if (target && this.masterStages.length < initialLen) {
-      this.logActivity({
-        user: 'Current User',
+  async deleteMasterStage(id: string): Promise<boolean> {
+    await this.requireDb();
+    const target = await this.getMasterStageById(id);
+    if (!target) return false;
+    const res = await MasterStageModel.deleteOne({ id: target.id });
+    if (res.deletedCount > 0) {
+      await this.logActivity({
+        user: 'System',
         action: `Deleted delivery stage ${target.name}`,
         entity: 'STAGE',
         entityId: target.id,
@@ -155,26 +244,23 @@ class MemoryDataStore {
     return false;
   }
 
-  refreshCalculatedFields() {
-    this.stories.forEach((story) => {
-      if (story.stages && story.stages.length > 0) {
-        story.progress = calculateStoryProgress(story.stages);
-        story.health = calculateStoryHealth(story, story.stages);
-        story.delayDays = calculateDelay(story.plannedEnd, story.actualEnd);
-      }
-    });
-  }
-
   // --- FUNCTIONAL TEAMS ---
-  getTeams(): FunctionalTeam[] {
-    return this.teams;
+  async getTeams(): Promise<FunctionalTeam[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await FunctionalTeamModel.find().sort({ createdAt: -1 }).lean();
+    return stripMongoMeta<FunctionalTeam[]>(docs);
   }
 
-  getTeamById(id: string): FunctionalTeam | undefined {
-    return this.teams.find((t) => t.id === id || t.code === id.toUpperCase());
+  async getTeamById(id: string): Promise<FunctionalTeam | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await FunctionalTeamModel.findOne({
+      $or: [{ id }, { code: id.toUpperCase() }],
+    }).lean();
+    return doc ? stripMongoMeta<FunctionalTeam>(doc) : null;
   }
 
-  createTeam(data: Omit<FunctionalTeam, 'id' | 'createdAt' | 'memberCount'>): FunctionalTeam {
+  async createTeam(data: Omit<FunctionalTeam, 'id' | 'createdAt' | 'memberCount'>): Promise<FunctionalTeam> {
+    await this.requireDb();
     const id = `team-${data.code.toLowerCase().trim()}-${Date.now().toString(36)}`;
     const newTeam: FunctionalTeam = {
       ...data,
@@ -184,9 +270,9 @@ class MemoryDataStore {
       active: true,
       createdAt: new Date().toISOString(),
     };
-    this.teams.unshift(newTeam);
-    this.logActivity({
-      user: 'Current User',
+    await FunctionalTeamModel.create(newTeam);
+    await this.logActivity({
+      user: 'System',
       action: `Created functional team ${newTeam.name} (${newTeam.code})`,
       entity: 'TEAM',
       entityId: newTeam.id,
@@ -195,25 +281,27 @@ class MemoryDataStore {
     return newTeam;
   }
 
-  updateTeam(id: string, updates: Partial<FunctionalTeam>): FunctionalTeam | null {
-    const idx = this.teams.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    const oldTeam = this.teams[idx];
-    const updated: FunctionalTeam = { ...oldTeam, ...updates };
-    this.teams[idx] = updated;
+  async updateTeam(id: string, updates: Partial<FunctionalTeam>): Promise<FunctionalTeam | null> {
+    await this.requireDb();
+    const oldTeam = await this.getTeamById(id);
+    if (!oldTeam) return null;
+    const doc = await FunctionalTeamModel.findOneAndUpdate(
+      { id: oldTeam.id },
+      { $set: updates },
+      { new: true }
+    ).lean();
+    if (!doc) return null;
+    const updated = stripMongoMeta<FunctionalTeam>(doc);
 
-    // Update team names in stories and people if name changed
     if (updates.name && updates.name !== oldTeam.name) {
-      this.stories.forEach((s) => {
-        if (s.teamId === id) s.teamName = updates.name!;
-      });
-      this.people.forEach((p) => {
-        if (p.teamId === id) p.teamName = updates.name!;
-      });
+      await Promise.all([
+        UserStoryModel.updateMany({ teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
+        PersonModel.updateMany({ teamId: oldTeam.id }, { $set: { teamName: updates.name } }),
+      ]);
     }
 
-    this.logActivity({
-      user: 'Current User',
+    await this.logActivity({
+      user: 'System',
       action: `Updated team ${updated.name}`,
       entity: 'TEAM',
       entityId: updated.id,
@@ -224,13 +312,14 @@ class MemoryDataStore {
     return updated;
   }
 
-  deleteTeam(id: string): boolean {
-    const initialLen = this.teams.length;
-    const target = this.teams.find((t) => t.id === id);
-    this.teams = this.teams.filter((t) => t.id !== id);
-    if (target && this.teams.length < initialLen) {
-      this.logActivity({
-        user: 'Current User',
+  async deleteTeam(id: string): Promise<boolean> {
+    await this.requireDb();
+    const target = await this.getTeamById(id);
+    if (!target) return false;
+    const res = await FunctionalTeamModel.deleteOne({ id: target.id });
+    if (res.deletedCount > 0) {
+      await this.logActivity({
+        user: 'System',
         action: `Deleted functional team ${target.name}`,
         entity: 'TEAM',
         entityId: target.id,
@@ -242,16 +331,21 @@ class MemoryDataStore {
   }
 
   // --- DAILY TASKS (Day Planner) ---
-  getDailyTasks(date?: string): DailyTask[] {
-    const targetDate = date || new Date().toISOString().split('T')[0];
-    return this.dailyTasks.filter((t) => !date || t.date === targetDate);
+  async getDailyTasks(date?: string): Promise<DailyTask[]> {
+    if (!(await this.ensureDb())) return [];
+    const query = date ? { date } : {};
+    const docs = await DailyTaskModel.find(query).sort({ createdAt: -1 }).lean();
+    return stripMongoMeta<DailyTask[]>(docs);
   }
 
-  getDailyTaskById(id: string): DailyTask | undefined {
-    return this.dailyTasks.find((t) => t.id === id);
+  async getDailyTaskById(id: string): Promise<DailyTask | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await DailyTaskModel.findOne({ id }).lean();
+    return doc ? stripMongoMeta<DailyTask>(doc) : null;
   }
 
-  createDailyTask(data: Partial<DailyTask>): DailyTask {
+  async createDailyTask(data: Partial<DailyTask>): Promise<DailyTask> {
+    await this.requireDb();
     const today = new Date().toISOString().split('T')[0];
     const newTask: DailyTask = {
       id: `dt-${Date.now()}`,
@@ -273,12 +367,12 @@ class MemoryDataStore {
     };
 
     if (newTask.isFocusTarget) {
-      this.dailyTasks.forEach((t) => (t.isFocusTarget = false));
+      await DailyTaskModel.updateMany({}, { $set: { isFocusTarget: false } });
     }
 
-    this.dailyTasks.unshift(newTask);
-    this.logActivity({
-      user: 'Current User',
+    await DailyTaskModel.create(newTask);
+    await this.logActivity({
+      user: 'System',
       action: `Added daily task: ${newTask.title}`,
       entity: 'DAILY_TASK',
       entityId: newTask.id,
@@ -287,25 +381,26 @@ class MemoryDataStore {
     return newTask;
   }
 
-  updateDailyTask(id: string, updates: Partial<DailyTask>): DailyTask | null {
-    const idx = this.dailyTasks.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    const old = this.dailyTasks[idx];
+  async updateDailyTask(id: string, updates: Partial<DailyTask>): Promise<DailyTask | null> {
+    await this.requireDb();
+    const old = await this.getDailyTaskById(id);
+    if (!old) return null;
 
-    if (updates.isFocusTarget) {
-      this.dailyTasks.forEach((t) => (t.isFocusTarget = false));
+    const nextUpdates = { ...updates };
+    if (nextUpdates.isFocusTarget) {
+      await DailyTaskModel.updateMany({}, { $set: { isFocusTarget: false } });
+    }
+    if (nextUpdates.completed !== undefined && nextUpdates.completed !== old.completed) {
+      nextUpdates.completedAt = nextUpdates.completed ? new Date().toISOString() : undefined;
     }
 
-    if (updates.completed !== undefined && updates.completed !== old.completed) {
-      updates.completedAt = updates.completed ? new Date().toISOString() : undefined;
-    }
+    const doc = await DailyTaskModel.findOneAndUpdate({ id }, { $set: nextUpdates }, { new: true }).lean();
+    if (!doc) return null;
+    const updated = stripMongoMeta<DailyTask>(doc);
 
-    const updated: DailyTask = { ...old, ...updates };
-    this.dailyTasks[idx] = updated;
-
-    this.logActivity({
-      user: 'Current User',
-      action: updates.completed ? `Completed daily task: ${updated.title}` : `Updated daily task: ${updated.title}`,
+    await this.logActivity({
+      user: 'System',
+      action: nextUpdates.completed ? `Completed daily task: ${updated.title}` : `Updated daily task: ${updated.title}`,
       entity: 'DAILY_TASK',
       entityId: updated.id,
       entityTitle: updated.title,
@@ -313,22 +408,24 @@ class MemoryDataStore {
     return updated;
   }
 
-  deleteDailyTask(id: string): boolean {
-    const initialLen = this.dailyTasks.length;
-    this.dailyTasks = this.dailyTasks.filter((t) => t.id !== id);
-    return this.dailyTasks.length < initialLen;
+  async deleteDailyTask(id: string): Promise<boolean> {
+    await this.requireDb();
+    const res = await DailyTaskModel.deleteOne({ id });
+    return res.deletedCount > 0;
   }
 
   // --- USER STORIES ---
-  getStories(filters?: {
+  async getStories(filters?: {
     status?: StoryStatus;
     priority?: Priority;
     health?: HealthStatus;
     teamId?: string;
     releaseId?: string;
     search?: string;
-  }): UserStory[] {
-    let result = [...this.stories];
+  }): Promise<UserStory[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await UserStoryModel.find().sort({ createdAt: -1 }).lean();
+    let result = stripMongoMeta<UserStory[]>(docs).map(hydrateStoryMetrics);
 
     if (filters) {
       if (filters.status) result = result.filter((s) => s.status === filters.status);
@@ -352,27 +449,42 @@ class MemoryDataStore {
     return result;
   }
 
-  getStoryById(id: string): UserStory | undefined {
-    return this.stories.find((s) => s.id === id || s.storyId.toLowerCase() === id.toLowerCase());
+  async getStoryById(id: string): Promise<UserStory | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await UserStoryModel.findOne({
+      $or: [{ id }, { storyId: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? hydrateStoryMetrics(stripMongoMeta<UserStory>(doc)) : null;
   }
 
-  createStory(data: Partial<UserStory>, templateId = 'tpl-1'): UserStory {
-    const nextNum = 1040 + this.stories.length + 1;
+  async getStoryByStageId(stageId: string): Promise<{ story: UserStory; stage: StoryStage } | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await UserStoryModel.findOne({ 'stages.id': stageId }).lean();
+    if (!doc) return null;
+    const story = hydrateStoryMetrics(stripMongoMeta<UserStory>(doc));
+    const stage = story.stages?.find((s) => s.id === stageId);
+    if (!stage) return null;
+    return { story, stage };
+  }
+
+  async createStory(data: Partial<UserStory>, templateId?: string): Promise<UserStory> {
+    await this.requireDb();
+    const existingCount = await UserStoryModel.countDocuments();
+    const nextNum = 1040 + existingCount + 1;
     const storyId = data.storyId || `US-${nextNum}`;
     const id = `story-${Date.now()}`;
 
-    // Parent resolution for Child & Sub-Child stories
-    const parent = data.parentId ? this.getStoryById(data.parentId) : undefined;
+    const parent = data.parentId ? await this.getStoryById(data.parentId) : null;
     let hierarchyLevel: 'PARENT' | 'CHILD' | 'SUB_CHILD' = data.hierarchyLevel || 'PARENT';
     if (!data.hierarchyLevel && parent) {
       hierarchyLevel = parent.hierarchyLevel === 'CHILD' ? 'SUB_CHILD' : 'CHILD';
     }
 
-    const rootParentId = parent ? (parent.rootParentId || parent.id) : id;
-    const rootParentTitle = parent ? (parent.rootParentTitle || parent.title) : (data.title || 'Untitled User Story');
+    const rootParentId = parent ? parent.rootParentId || parent.id : id;
+    const rootParentTitle = parent ? parent.rootParentTitle || parent.title : data.title || 'Untitled User Story';
     const parentStoryNumber = parent ? parent.storyId : undefined;
 
-    // Title generation rule: <Stage Name> _ <Title of Parent>
     let title = data.title;
     if (!title) {
       if (data.stageName && parent) {
@@ -382,36 +494,70 @@ class MemoryDataStore {
       }
     }
 
-    // Git Branch: Single Git branch created for the story feature, inherited by all child & sub-child stories
-    const singleBranch = data.gitBranch || (parent ? (parent.gitBranch || parent.storyBranch) : `feature/${storyId.toLowerCase()}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 28)}`);
+    const singleBranch =
+      data.gitBranch ||
+      (parent
+        ? parent.gitBranch || parent.storyBranch
+        : `feature/${storyId.toLowerCase()}-${title
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .slice(0, 28)}`);
 
-    const assignedTo = data.assignedTo || parent?.assignedTo || 'person-1';
-    const assignedToName = data.assignedToName || parent?.assignedToName || 'Abhishek Garg';
+    const assignedTo = data.assignedTo || parent?.assignedTo || '';
+    const assignedToName = data.assignedToName || parent?.assignedToName || 'Unassigned';
     const developedBy = data.developedBy || assignedToName;
 
-    const stages = data.stages || createStandardStages(id);
+    const plannedStart = data.plannedStart || (parent ? parent.plannedStart : new Date().toISOString().split('T')[0]);
+    const plannedEnd =
+      data.plannedEnd || (parent ? parent.plannedEnd : new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]);
 
-    const newStory: UserStory = {
+    let stages = data.stages;
+    if (!stages) {
+      const templateDoc = templateId
+        ? await StageTemplateModel.findOne({ id: templateId }).lean()
+        : await StageTemplateModel.findOne({ isDefault: true }).lean();
+      const template = templateDoc ? stripMongoMeta<StageTemplate>(templateDoc) : null;
+      const masterStages = await this.getMasterStages({ active: true });
+
+      const sourceStages =
+        template && template.stages && template.stages.length > 0
+          ? template.stages
+          : masterStages.length > 0
+          ? masterStages
+          : undefined;
+
+      stages = buildStandardStages(id, {
+        plannedStart,
+        ownerId: assignedTo,
+        ownerName: assignedToName,
+        teamId: data.teamId || parent?.teamId || '',
+        teamName: data.teamName || parent?.teamName || 'Engineering',
+        repository: data.repository || parent?.repository || '',
+        branch: singleBranch,
+        masterStages: sourceStages,
+      });
+    }
+
+    const newStory: UserStory = hydrateStoryMetrics({
       id,
       storyId,
       title,
-      description: data.description || (parent ? `Child task of ${parent.storyId} under ${data.stageName || 'delivery pipeline'}.` : ''),
+      description:
+        data.description || (parent ? `Child task of ${parent.storyId} under ${data.stageName || 'delivery pipeline'}.` : ''),
       businessObjective: data.businessObjective || parent?.businessObjective || '',
       productId: data.productId || parent?.productId || 'prod-1',
       productName: data.productName || parent?.productName || 'FlowTrack Platform',
       module: data.module || parent?.module || 'Core Services',
       feature: data.feature || parent?.feature || '',
-      releaseId: data.releaseId || parent?.releaseId || 'rel-1',
-      releaseName: data.releaseName || parent?.releaseName || 'Enterprise Checkout & Core Security',
-      sprint: data.sprint || parent?.sprint || 'Sprint 2026.09-B',
+      releaseId: data.releaseId || parent?.releaseId,
+      releaseName: data.releaseName || parent?.releaseName,
+      sprint: data.sprint || parent?.sprint || '',
       priority: data.priority || 'MEDIUM',
       severity: data.severity || 'MAJOR',
       status: data.status || 'NOT_STARTED',
       health: 'ON_TRACK',
       primaryOwnerId: data.primaryOwnerId || assignedTo,
       primaryOwnerName: data.primaryOwnerName || assignedToName,
-
-      // Hierarchy fields
       hierarchyLevel,
       parentId: parent ? parent.id : undefined,
       parentStoryNumber,
@@ -419,35 +565,27 @@ class MemoryDataStore {
       rootParentTitle,
       stageName: data.stageName,
       subStageName: data.subStageName,
-
-      // Assigned To / Developed By
       assignedTo,
       assignedToName,
       developedBy,
-      teamId: data.teamId || 'team-be',
-      teamName: data.teamName || 'Engineering',
-      memberIds: data.memberIds || [assignedTo],
-
-      // Azure DevOps Dates
-      plannedStart: data.plannedStart || (parent ? parent.plannedStart : new Date().toISOString().split('T')[0]),
-      plannedEnd: data.plannedEnd || (parent ? parent.plannedEnd : new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]),
+      teamId: data.teamId || parent?.teamId || '',
+      teamName: data.teamName || parent?.teamName || 'Engineering',
+      memberIds: data.memberIds || (assignedTo ? [assignedTo] : []),
+      plannedStart,
+      plannedEnd,
       plannedGoLive: data.plannedGoLive || parent?.plannedGoLive,
       actualStart: data.actualStart,
       actualEnd: data.actualEnd,
-
-      // Azure DevOps Work Item
-      azureDevOpsId: data.azureDevOpsId || (storyId ? `AB#${storyId.replace(/\D/g, '')}` : 'AB#1001'),
+      azureDevOpsId: data.azureDevOpsId || (storyId ? `AB#${storyId.replace(/\D/g, '')}` : ''),
       storyPoints: data.storyPoints || (hierarchyLevel === 'SUB_CHILD' ? 2 : hierarchyLevel === 'CHILD' ? 3 : 5),
       originalEstimateHours: data.originalEstimateHours || 24,
       remainingWorkHours: data.remainingWorkHours || 24,
       completedWorkHours: data.completedWorkHours || 0,
       devopsState: data.devopsState || 'New',
-      activityType: data.activityType || (data.stageName ? data.stageName : 'Development'),
-
-      // Single Git Branch for Story (PRs created per stage)
+      activityType: data.activityType || data.stageName || 'Development',
       gitBranch: singleBranch,
-      repository: data.repository || parent?.repository || 'flowtrack-monorepo',
-      mainBranch: 'main',
+      repository: data.repository || parent?.repository || '',
+      mainBranch: data.mainBranch || 'main',
       storyBranch: singleBranch,
       externalLinks: data.externalLinks || [],
       progress: 0,
@@ -455,23 +593,23 @@ class MemoryDataStore {
       delayDays: 0,
       currentStageId: stages[0]?.id,
       currentStageName: stages[0]?.name,
-      nextAction: {
-        title: `Initiate ${stages[0]?.name || 'Partner Discussion'}`,
+      nextAction: data.nextAction || {
+        title: `Initiate ${stages[0]?.name || 'first stage'}`,
         items: [
           { id: 'na-new-1', text: 'Schedule kickoff sync', completed: false },
           { id: 'na-new-2', text: 'Define acceptance scope', completed: false },
         ],
       },
       stages,
-      notes: [],
-      attachments: [],
+      notes: data.notes || [],
+      attachments: data.attachments || [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-    };
+    });
 
-    this.stories.unshift(newStory);
-    this.logActivity({
-      user: 'Current User',
+    await UserStoryModel.create(newStory);
+    await this.logActivity({
+      user: assignedToName !== 'Unassigned' ? assignedToName : 'System',
       action: `Created user story ${newStory.storyId}: ${newStory.title} (${newStory.hierarchyLevel})`,
       entity: 'STORY',
       entityId: newStory.id,
@@ -480,26 +618,23 @@ class MemoryDataStore {
     return newStory;
   }
 
-  updateStory(id: string, updates: Partial<UserStory>): UserStory | null {
-    const idx = this.stories.findIndex((s) => s.id === id || s.storyId.toLowerCase() === id.toLowerCase());
-    if (idx === -1) return null;
+  async updateStory(id: string, updates: Partial<UserStory>): Promise<UserStory | null> {
+    await this.requireDb();
+    const old = await this.getStoryById(id);
+    if (!old) return null;
 
-    const old = this.stories[idx];
-    const updated: UserStory = {
+    const merged: UserStory = hydrateStoryMetrics({
       ...old,
       ...updates,
       updatedAt: new Date().toISOString(),
-    };
+    });
 
-    if (updated.stages && updated.stages.length > 0) {
-      updated.progress = calculateStoryProgress(updated.stages);
-      updated.health = calculateStoryHealth(updated, updated.stages);
-      updated.delayDays = calculateDelay(updated.plannedEnd, updated.actualEnd);
-    }
+    const doc = await UserStoryModel.findOneAndUpdate({ id: old.id }, { $set: merged }, { new: true }).lean();
+    if (!doc) return null;
+    const updated = hydrateStoryMetrics(stripMongoMeta<UserStory>(doc));
 
-    this.stories[idx] = updated;
-    this.logActivity({
-      user: 'Current User',
+    await this.logActivity({
+      user: 'System',
       action: `Updated story ${updated.storyId}`,
       entity: 'STORY',
       entityId: updated.id,
@@ -508,27 +643,32 @@ class MemoryDataStore {
     return updated;
   }
 
-  deleteStory(id: string): boolean {
-    const target = this.getStoryById(id);
+  async deleteStory(id: string): Promise<boolean> {
+    await this.requireDb();
+    const target = await this.getStoryById(id);
     if (!target) return false;
-    this.stories = this.stories.filter((s) => s.id !== target.id);
-    this.logActivity({
-      user: 'Current User',
-      action: `Deleted story ${target.storyId}`,
-      entity: 'STORY',
-      entityId: target.id,
-      entityTitle: `${target.storyId} ${target.title}`,
-    });
-    return true;
+    const res = await UserStoryModel.deleteOne({ id: target.id });
+    if (res.deletedCount > 0) {
+      await this.logActivity({
+        user: 'System',
+        action: `Deleted story ${target.storyId}`,
+        entity: 'STORY',
+        entityId: target.id,
+        entityTitle: `${target.storyId} ${target.title}`,
+      });
+      return true;
+    }
+    return false;
   }
 
   // --- STAGES ---
-  createStage(storyId: string, data: Partial<StoryStage>): StoryStage | null {
-    const story = this.getStoryById(storyId);
+  async createStage(storyId: string, data: Partial<StoryStage>): Promise<StoryStage | null> {
+    await this.requireDb();
+    const story = await this.getStoryById(storyId);
     if (!story) return null;
-    if (!story.stages) story.stages = [];
+    const stages = [...(story.stages || [])];
 
-    const order = data.order || story.stages.length + 1;
+    const order = data.order || stages.length + 1;
     const newStage: StoryStage = {
       id: `stg-${story.storyId.toLowerCase()}-${order}-${Date.now().toString(36)}`,
       storyId: story.id,
@@ -545,52 +685,60 @@ class MemoryDataStore {
       artifacts: data.artifacts || [],
       handoverNotes: data.handoverNotes || '',
     };
-    story.stages.push(newStage);
-    story.stages.sort((a, b) => a.order - b.order);
-    story.progress = calculateStoryProgress(story.stages);
-    story.health = calculateStoryHealth(story, story.stages);
+    stages.push(newStage);
+    stages.sort((a, b) => a.order - b.order);
+
+    await this.updateStory(story.id, { stages });
     return newStage;
   }
 
-  deleteStage(storyId: string, stageId: string): boolean {
-    const story = this.getStoryById(storyId);
+  async deleteStage(storyId: string, stageId: string): Promise<boolean> {
+    await this.requireDb();
+    const story = await this.getStoryById(storyId);
     if (!story || !story.stages) return false;
-    const initialLen = story.stages.length;
-    story.stages = story.stages.filter((s) => s.id !== stageId);
-    if (story.stages.length < initialLen) {
-      story.progress = calculateStoryProgress(story.stages);
-      story.health = calculateStoryHealth(story, story.stages);
-      return true;
-    }
-    return false;
+    const nextStages = story.stages.filter((s) => s.id !== stageId);
+    if (nextStages.length === story.stages.length) return false;
+    await this.updateStory(story.id, { stages: nextStages });
+    return true;
   }
 
-  updateStage(storyId: string, stageId: string, updates: Partial<StoryStage>): StoryStage | null {
-    const story = this.getStoryById(storyId);
+  async updateStage(storyId: string, stageId: string, updates: Partial<StoryStage>): Promise<StoryStage | null> {
+    await this.requireDb();
+    const story = await this.getStoryById(storyId);
     if (!story || !story.stages) return null;
 
-    const idx = story.stages.findIndex((s) => s.id === stageId);
+    const stages = [...story.stages];
+    const idx = stages.findIndex((s) => s.id === stageId);
     if (idx === -1) return null;
 
-    const oldStage = story.stages[idx];
+    const oldStage = stages[idx];
     const updatedStage: StoryStage = {
       ...oldStage,
       ...updates,
       delayDays: calculateDelay(updates.plannedEnd || oldStage.plannedEnd, updates.actualEnd || oldStage.actualEnd),
     };
+    stages[idx] = updatedStage;
 
-    story.stages[idx] = updatedStage;
-    story.progress = calculateStoryProgress(story.stages);
-    story.health = calculateStoryHealth(story, story.stages);
-
-    // If stage was in progress, reflect current stage on story
+    const storyUpdates: Partial<UserStory> = { stages };
     if (updatedStage.status === 'IN_PROGRESS') {
-      story.currentStageId = updatedStage.id;
-      story.currentStageName = updatedStage.name;
+      storyUpdates.currentStageId = updatedStage.id;
+      storyUpdates.currentStageName = updatedStage.name;
     }
 
-    this.logActivity({
-      user: 'Current User',
+    await UserStoryModel.findOneAndUpdate(
+      { id: story.id },
+      {
+        $set: {
+          ...storyUpdates,
+          progress: calculateStoryProgress(stages),
+          health: calculateStoryHealth(story, stages),
+          updatedAt: new Date().toISOString(),
+        },
+      }
+    );
+
+    await this.logActivity({
+      user: 'System',
       action: `Updated stage ${updatedStage.name} on ${story.storyId} to ${updatedStage.status}`,
       entity: 'STAGE',
       entityId: updatedStage.id,
@@ -598,12 +746,15 @@ class MemoryDataStore {
       oldValue: oldStage.status,
       newValue: updatedStage.status,
     });
+
     return updatedStage;
   }
 
   // --- TICKETS ---
-  getTickets(filters?: { storyId?: string; stageId?: string; status?: StoryStatus }): Ticket[] {
-    let result = [...this.tickets];
+  async getTickets(filters?: { storyId?: string; stageId?: string; status?: StoryStatus }): Promise<Ticket[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await TicketModel.find().sort({ createdAt: -1 }).lean();
+    let result = stripMongoMeta<Ticket[]>(docs);
     if (filters) {
       if (filters.storyId) result = result.filter((t) => t.storyId === filters.storyId);
       if (filters.stageId) result = result.filter((t) => t.stageId === filters.stageId);
@@ -612,26 +763,32 @@ class MemoryDataStore {
     return result;
   }
 
-  getTicketById(id: string): Ticket | undefined {
-    return this.tickets.find((t) => t.id === id || t.ticketId.toLowerCase() === id.toLowerCase());
+  async getTicketById(id: string): Promise<Ticket | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await TicketModel.findOne({
+      $or: [{ id }, { ticketId: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? stripMongoMeta<Ticket>(doc) : null;
   }
 
-  createTicket(data: Partial<Ticket>): Ticket {
-    const count = this.tickets.length + 1;
+  async createTicket(data: Partial<Ticket>): Promise<Ticket> {
+    await this.requireDb();
+    const count = (await TicketModel.countDocuments()) + 1;
     const newTicket: Ticket = {
       id: `tk-${Date.now()}`,
       ticketId: `TK-${2040 + count}`,
-      storyId: data.storyId || 'story-1',
-      storyTitle: data.storyTitle || 'Active Story',
-      stageId: data.stageId || 'stage-1',
+      storyId: data.storyId || '',
+      storyTitle: data.storyTitle || 'Story Ticket',
+      stageId: data.stageId || '',
       stageName: data.stageName || 'Development',
       title: data.title || 'Untitled Ticket',
       description: data.description || '',
       status: data.status || 'NOT_STARTED',
       priority: data.priority || 'MEDIUM',
-      ownerId: data.ownerId || 'person-1',
-      ownerName: data.ownerName || 'Abhishek Garg',
-      teamId: data.teamId || 'team-be',
+      ownerId: data.ownerId || '',
+      ownerName: data.ownerName || 'Unassigned',
+      teamId: data.teamId || '',
       plannedStart: data.plannedStart || new Date().toISOString().split('T')[0],
       plannedEnd: data.plannedEnd || new Date().toISOString().split('T')[0],
       branch: data.branch,
@@ -640,9 +797,9 @@ class MemoryDataStore {
       checklist: data.checklist || [],
       createdAt: new Date().toISOString(),
     };
-    this.tickets.unshift(newTicket);
-    this.logActivity({
-      user: 'Current User',
+    await TicketModel.create(newTicket);
+    await this.logActivity({
+      user: 'System',
       action: `Created ticket ${newTicket.ticketId}`,
       entity: 'TICKET',
       entityId: newTicket.id,
@@ -651,48 +808,71 @@ class MemoryDataStore {
     return newTicket;
   }
 
-  updateTicket(id: string, updates: Partial<Ticket>): Ticket | null {
-    const idx = this.tickets.findIndex((t) => t.id === id || t.ticketId.toLowerCase() === id.toLowerCase());
-    if (idx === -1) return null;
-    this.tickets[idx] = { ...this.tickets[idx], ...updates };
-    return this.tickets[idx];
+  async updateTicket(id: string, updates: Partial<Ticket>): Promise<Ticket | null> {
+    await this.requireDb();
+    const existing = await this.getTicketById(id);
+    if (!existing) return null;
+    const doc = await TicketModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    return doc ? stripMongoMeta<Ticket>(doc) : null;
   }
 
-  deleteTicket(id: string): boolean {
-    const initialLen = this.tickets.length;
-    this.tickets = this.tickets.filter((t) => t.id !== id && t.ticketId.toLowerCase() !== id.toLowerCase());
-    return this.tickets.length < initialLen;
+  async deleteTicket(id: string): Promise<boolean> {
+    await this.requireDb();
+    const existing = await this.getTicketById(id);
+    if (!existing) return false;
+    const res = await TicketModel.deleteOne({ id: existing.id });
+    return res.deletedCount > 0;
   }
 
   // --- QUICK TASKS ---
-  getQuickTasks(): QuickTask[] {
-    return this.quickTasks;
+  async getQuickTasks(): Promise<QuickTask[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await QuickTaskModel.find().sort({ createdAt: -1 }).lean();
+    return stripMongoMeta<QuickTask[]>(docs);
   }
 
-  getQuickTaskById(id: string): QuickTask | undefined {
-    return this.quickTasks.find((q) => q.id === id || q.taskId.toLowerCase() === id.toLowerCase());
+  async getQuickTaskById(id: string): Promise<QuickTask | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await QuickTaskModel.findOne({
+      $or: [{ id }, { taskId: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? stripMongoMeta<QuickTask>(doc) : null;
   }
 
-  createQuickTask(data: Partial<QuickTask>): QuickTask {
-    const count = this.quickTasks.length + 1;
-    const currentEnv = data.currentEnvironment || (data.environment as any) || 'LOCAL';
+  async createQuickTask(data: Partial<QuickTask>): Promise<QuickTask> {
+    await this.requireDb();
+    const count = (await QuickTaskModel.countDocuments()) + 1;
+    const currentEnv = data.currentEnvironment || (data.environment as QuickTask['currentEnvironment']) || 'LOCAL';
     const task: QuickTask = {
       id: `qt-${Date.now()}`,
       taskId: `QT-${(100 + count).toString().padStart(4, '0')}`,
       title: data.title || 'New Quick Task',
       description: data.description || '',
-      ownerId: data.ownerId || 'person-1',
-      ownerName: data.ownerName || 'Abhishek Garg',
-      teamId: data.teamId || 'team-be',
-      teamName: data.teamName || 'Backend Engineering',
+      ownerId: data.ownerId || '',
+      ownerName: data.ownerName || 'Unassigned',
+      teamId: data.teamId || '',
+      teamName: data.teamName || 'Engineering',
       priority: data.priority || 'MEDIUM',
       status: data.status || 'NOT_STARTED',
-      environment: (data.environment as any) || (currentEnv === 'LOCAL' ? 'DEV' : currentEnv),
+      environment: (data.environment as QuickTask['environment']) || (currentEnv === 'LOCAL' ? 'DEV' : currentEnv),
       currentEnvironment: currentEnv,
       pushedEnvironments: data.pushedEnvironments || [currentEnv],
       branch: data.branch,
       prLink: data.prLink || (data.prLinks && data.prLinks[0]?.url),
-      prLinks: data.prLinks || (data.prLink ? [{ id: `pr-${Date.now()}`, url: data.prLink, title: 'Pull Request', environment: currentEnv !== 'LOCAL' ? currentEnv : 'DEV', status: 'OPEN' }] : []),
+      prLinks:
+        data.prLinks ||
+        (data.prLink
+          ? [
+              {
+                id: `pr-${Date.now()}`,
+                url: data.prLink,
+                title: 'Pull Request',
+                environment: currentEnv !== 'LOCAL' ? currentEnv : 'DEV',
+                status: 'OPEN',
+              },
+            ]
+          : []),
       commits: data.commits || [],
       comments: data.comments || [],
       version: data.version,
@@ -702,9 +882,9 @@ class MemoryDataStore {
       notes: data.notes || '',
       createdAt: new Date().toISOString(),
     };
-    this.quickTasks.unshift(task);
-    this.logActivity({
-      user: 'Current User',
+    await QuickTaskModel.create(task);
+    await this.logActivity({
+      user: 'System',
       action: `Created quick task ${task.taskId}`,
       entity: 'QUICK_TASK',
       entityId: task.id,
@@ -713,55 +893,66 @@ class MemoryDataStore {
     return task;
   }
 
-  updateQuickTask(id: string, updates: Partial<QuickTask>): QuickTask | null {
-    const idx = this.quickTasks.findIndex((q) => q.id === id || q.taskId.toLowerCase() === id.toLowerCase());
-    if (idx === -1) return null;
-    const current = this.quickTasks[idx];
-    const updated = {
-      ...current,
-      ...updates,
-      // If currentEnvironment changed and pushedEnvironments not explicitly specified, ensure currentEnvironment is in pushedEnvironments
-      pushedEnvironments: updates.pushedEnvironments || (
-        updates.currentEnvironment && !current.pushedEnvironments?.includes(updates.currentEnvironment)
-          ? [...(current.pushedEnvironments || []), updates.currentEnvironment]
-          : current.pushedEnvironments
-      ),
-    };
-    this.quickTasks[idx] = updated;
-    return this.quickTasks[idx];
+  async updateQuickTask(id: string, updates: Partial<QuickTask>): Promise<QuickTask | null> {
+    await this.requireDb();
+    const current = await this.getQuickTaskById(id);
+    if (!current) return null;
+    const pushedEnvironments =
+      updates.pushedEnvironments ||
+      (updates.currentEnvironment && !current.pushedEnvironments?.includes(updates.currentEnvironment)
+        ? [...(current.pushedEnvironments || []), updates.currentEnvironment]
+        : current.pushedEnvironments);
+
+    const doc = await QuickTaskModel.findOneAndUpdate(
+      { id: current.id },
+      { $set: { ...updates, pushedEnvironments } },
+      { new: true }
+    ).lean();
+    return doc ? stripMongoMeta<QuickTask>(doc) : null;
   }
 
-  deleteQuickTask(id: string): boolean {
-    const initialLen = this.quickTasks.length;
-    this.quickTasks = this.quickTasks.filter((q) => q.id !== id && q.taskId.toLowerCase() !== id.toLowerCase());
-    return this.quickTasks.length < initialLen;
+  async deleteQuickTask(id: string): Promise<boolean> {
+    await this.requireDb();
+    const current = await this.getQuickTaskById(id);
+    if (!current) return false;
+    const res = await QuickTaskModel.deleteOne({ id: current.id });
+    return res.deletedCount > 0;
   }
 
   // --- RELEASES ---
-  getReleases(): Release[] {
-    return this.releases;
+  async getReleases(): Promise<Release[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await ReleaseModel.find().sort({ targetDate: 1 }).lean();
+    return stripMongoMeta<Release[]>(docs);
   }
 
-  getReleaseById(id: string): Release | undefined {
-    return this.releases.find((r) => r.id === id || r.releaseId.toLowerCase() === id.toLowerCase());
+  async getReleaseById(id: string): Promise<Release | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await ReleaseModel.findOne({
+      $or: [{ id }, { releaseId: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? stripMongoMeta<Release>(doc) : null;
   }
 
-  createRelease(data: Partial<Release>): Release {
+  async createRelease(data: Partial<Release>): Promise<Release> {
+    await this.requireDb();
+    const count = await ReleaseModel.countDocuments();
     const id = `rel-${Date.now()}`;
     const newRel: Release = {
       id,
-      releaseId: data.releaseId || `REL-2026.${this.releases.length + 9}`,
+      releaseId: data.releaseId || `REL-${new Date().getFullYear()}.${String(count + 1).padStart(2, '0')}`,
       name: data.name || 'New Release Target',
-      targetDate: data.targetDate || '2026-11-15',
+      targetDate: data.targetDate || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0],
       status: data.status || 'PLANNED',
       includedStoryIds: data.includedStoryIds || [],
       scopeSummary: data.scopeSummary || '',
       riskLevel: data.riskLevel || 'LOW',
       releaseNotes: data.releaseNotes,
     };
-    this.releases.unshift(newRel);
-    this.logActivity({
-      user: 'Current User',
+    await ReleaseModel.create(newRel);
+    await this.logActivity({
+      user: 'System',
       action: `Created release ${newRel.releaseId}: ${newRel.name}`,
       entity: 'RELEASE',
       entityId: newRel.id,
@@ -770,121 +961,148 @@ class MemoryDataStore {
     return newRel;
   }
 
-  updateRelease(id: string, updates: Partial<Release>): Release | null {
-    const idx = this.releases.findIndex((r) => r.id === id || r.releaseId.toLowerCase() === id.toLowerCase());
-    if (idx === -1) return null;
-    this.releases[idx] = { ...this.releases[idx], ...updates };
-    this.logActivity({
-      user: 'Current User',
-      action: `Updated release ${this.releases[idx].releaseId}`,
+  async updateRelease(id: string, updates: Partial<Release>): Promise<Release | null> {
+    await this.requireDb();
+    const existing = await this.getReleaseById(id);
+    if (!existing) return null;
+    const doc = await ReleaseModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    if (!doc) return null;
+    const updated = stripMongoMeta<Release>(doc);
+    await this.logActivity({
+      user: 'System',
+      action: `Updated release ${updated.releaseId}`,
       entity: 'RELEASE',
-      entityId: this.releases[idx].id,
-      entityTitle: this.releases[idx].name,
+      entityId: updated.id,
+      entityTitle: updated.name,
     });
-    return this.releases[idx];
+    return updated;
   }
 
-  deleteRelease(id: string): boolean {
-    const initialLen = this.releases.length;
-    this.releases = this.releases.filter((r) => r.id !== id && r.releaseId.toLowerCase() !== id.toLowerCase());
-    return this.releases.length < initialLen;
+  async deleteRelease(id: string): Promise<boolean> {
+    await this.requireDb();
+    const existing = await this.getReleaseById(id);
+    if (!existing) return false;
+    const res = await ReleaseModel.deleteOne({ id: existing.id });
+    return res.deletedCount > 0;
   }
 
   // --- ENVIRONMENTS & DEPLOYMENTS ---
-  getEnvironments(): EnvironmentInfo[] {
-    return this.environments;
+  async getEnvironments(): Promise<EnvironmentInfo[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await EnvironmentModel.find().sort({ order: 1 }).lean();
+    return stripMongoMeta<EnvironmentInfo[]>(docs);
   }
 
-  getEnvironmentById(code: string): EnvironmentInfo | undefined {
-    return this.environments.find((e) => e.code.toUpperCase() === code.toUpperCase() || e.name.toLowerCase() === code.toLowerCase());
+  async getEnvironmentById(code: string): Promise<EnvironmentInfo | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await EnvironmentModel.findOne({
+      $or: [{ code: code.toUpperCase() }, { name: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? stripMongoMeta<EnvironmentInfo>(doc) : null;
   }
 
-  createEnvironment(data: Partial<EnvironmentInfo>): EnvironmentInfo {
-    const code = (data.code || `ENV-${Date.now().toString(36)}`).toUpperCase() as any;
+  async createEnvironment(data: Partial<EnvironmentInfo>): Promise<EnvironmentInfo> {
+    await this.requireDb();
+    const count = await EnvironmentModel.countDocuments();
+    const code = (data.code || `ENV-${Date.now().toString(36)}`).toUpperCase() as EnvironmentInfo['code'];
     const newEnv: EnvironmentInfo = {
       code,
       name: data.name || `${code} Environment`,
-      order: data.order || this.environments.length + 1,
-      currentVersion: data.currentVersion || 'v1.0.0-initial',
+      order: data.order || count + 1,
+      currentVersion: data.currentVersion || 'v1.0.0',
       activeBranch: data.activeBranch || 'main',
       status: data.status || 'HEALTHY',
       lastDeployedAt: new Date().toISOString(),
-      deployedBy: data.deployedBy || 'Abhishek Garg',
-      healthDetails: data.healthDetails || 'All microservices running cleanly.',
-      productUrl: data.productUrl || `https://${code.toLowerCase()}.flowtrack.internal`,
+      deployedBy: data.deployedBy || 'System',
+      healthDetails: data.healthDetails || 'Environment initialized.',
+      productUrl: data.productUrl || '',
       prNumber: data.prNumber,
       prUrl: data.prUrl,
       prTitle: data.prTitle,
       prStatus: data.prStatus || 'OPEN',
     };
-    this.environments.push(newEnv);
+    await EnvironmentModel.create(newEnv);
     return newEnv;
   }
 
-  updateEnvironment(code: string, updates: Partial<EnvironmentInfo>): EnvironmentInfo | null {
-    const idx = this.environments.findIndex((e) => e.code.toUpperCase() === code.toUpperCase());
-    if (idx === -1) return null;
-    this.environments[idx] = { ...this.environments[idx], ...updates };
-    return this.environments[idx];
+  async updateEnvironment(code: string, updates: Partial<EnvironmentInfo>): Promise<EnvironmentInfo | null> {
+    await this.requireDb();
+    const doc = await EnvironmentModel.findOneAndUpdate(
+      { code: code.toUpperCase() },
+      { $set: updates },
+      { new: true }
+    ).lean();
+    return doc ? stripMongoMeta<EnvironmentInfo>(doc) : null;
   }
 
-  deleteEnvironment(code: string): boolean {
-    const initialLen = this.environments.length;
-    this.environments = this.environments.filter((e) => e.code.toUpperCase() !== code.toUpperCase());
-    return this.environments.length < initialLen;
+  async deleteEnvironment(code: string): Promise<boolean> {
+    await this.requireDb();
+    const res = await EnvironmentModel.deleteOne({ code: code.toUpperCase() });
+    return res.deletedCount > 0;
   }
 
-  getDeployments(): DeploymentRecord[] {
-    return this.deployments;
+  async getDeployments(): Promise<DeploymentRecord[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await DeploymentModel.find().sort({ deployedAt: -1 }).lean();
+    return stripMongoMeta<DeploymentRecord[]>(docs);
   }
 
-  getDeploymentById(id: string): DeploymentRecord | undefined {
-    return this.deployments.find((d) => d.id === id);
+  async getDeploymentById(id: string): Promise<DeploymentRecord | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await DeploymentModel.findOne({ id }).lean();
+    return doc ? stripMongoMeta<DeploymentRecord>(doc) : null;
   }
 
-  updateDeployment(id: string, updates: Partial<DeploymentRecord>): DeploymentRecord | null {
-    const idx = this.deployments.findIndex((d) => d.id === id);
-    if (idx === -1) return null;
-    this.deployments[idx] = { ...this.deployments[idx], ...updates };
-    return this.deployments[idx];
+  async updateDeployment(id: string, updates: Partial<DeploymentRecord>): Promise<DeploymentRecord | null> {
+    await this.requireDb();
+    const doc = await DeploymentModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    return doc ? stripMongoMeta<DeploymentRecord>(doc) : null;
   }
 
-  deleteDeployment(id: string): boolean {
-    const initialLen = this.deployments.length;
-    this.deployments = this.deployments.filter((d) => d.id !== id);
-    return this.deployments.length < initialLen;
+  async deleteDeployment(id: string): Promise<boolean> {
+    await this.requireDb();
+    const res = await DeploymentModel.deleteOne({ id });
+    return res.deletedCount > 0;
   }
 
-  createDeployment(data: Partial<DeploymentRecord>): DeploymentRecord {
+  async createDeployment(data: Partial<DeploymentRecord>): Promise<DeploymentRecord> {
+    await this.requireDb();
     const newDep: DeploymentRecord = {
       id: `dep-${Date.now()}`,
       environmentCode: data.environmentCode || 'DEV',
       storyId: data.storyId,
       storyNumber: data.storyNumber,
-      storyTitle: data.storyTitle || 'System Build',
-      version: data.version || 'v2.4.2-dev',
+      storyTitle: data.storyTitle || 'Deployment Build',
+      version: data.version || 'v1.0.0',
       branch: data.branch || 'main',
       commitHash: data.commitHash || Math.random().toString(16).substring(2, 9),
-      deployedBy: data.deployedBy || 'Abhishek Garg',
+      deployedBy: data.deployedBy || 'System',
       deployedAt: new Date().toISOString(),
       status: data.status || 'SUCCESS',
       notes: data.notes || '',
       rollbackVersion: data.rollbackVersion,
+      prNumber: data.prNumber,
+      prUrl: data.prUrl,
+      productUrl: data.productUrl,
     };
-    this.deployments.unshift(newDep);
+    await DeploymentModel.create(newDep);
 
-    // Update environment state
-    const env = this.environments.find((e) => e.code === newDep.environmentCode);
-    if (env) {
-      env.currentVersion = newDep.version;
-      env.activeBranch = newDep.branch;
-      env.commitHash = newDep.commitHash;
-      env.lastDeployedAt = newDep.deployedAt;
-      env.deployedBy = newDep.deployedBy;
-      env.status = 'HEALTHY';
-    }
+    await EnvironmentModel.findOneAndUpdate(
+      { code: newDep.environmentCode },
+      {
+        $set: {
+          currentVersion: newDep.version,
+          activeBranch: newDep.branch,
+          commitHash: newDep.commitHash,
+          lastDeployedAt: newDep.deployedAt,
+          deployedBy: newDep.deployedBy,
+          status: 'HEALTHY',
+        },
+      }
+    );
 
-    this.logActivity({
+    await this.logActivity({
       user: newDep.deployedBy,
       action: `Deployed ${newDep.version} to ${newDep.environmentCode}`,
       entity: 'ENVIRONMENT',
@@ -895,54 +1113,70 @@ class MemoryDataStore {
   }
 
   // --- PEOPLE ---
-  getPeople(): Person[] {
-    return this.people;
+  async getPeople(): Promise<Person[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await PersonModel.find().sort({ createdAt: -1 }).lean();
+    return stripMongoMeta<Person[]>(docs);
   }
 
-  getPersonById(id: string): Person | undefined {
-    return this.people.find((p) => p.id === id || p.email.toLowerCase() === id.toLowerCase());
+  async getPersonById(id: string): Promise<Person | null> {
+    if (!(await this.ensureDb())) return null;
+    const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const doc = await PersonModel.findOne({
+      $or: [{ id }, { email: new RegExp(`^${escaped}$`, 'i') }],
+    }).lean();
+    return doc ? stripMongoMeta<Person>(doc) : null;
   }
 
-  createPerson(data: Partial<Person>): Person {
+  async createPerson(data: Partial<Person>): Promise<Person> {
+    await this.requireDb();
     const id = `person-${Date.now()}`;
     const newPerson: Person = {
       id,
       name: data.name || 'New Team Member',
       role: data.role || 'Software Engineer',
       email: data.email || `user${Date.now()}@company.internal`,
-      teamId: data.teamId || 'team-be',
-      teamName: data.teamName || 'Backend Engineering',
+      teamId: data.teamId || '',
+      teamName: data.teamName || 'Engineering',
       availability: data.availability || 'AVAILABLE',
       activeStoryIds: data.activeStoryIds || [],
       responsibilities: data.responsibilities || [],
     };
-    this.people.unshift(newPerson);
+    await PersonModel.create(newPerson);
     return newPerson;
   }
 
-  updatePerson(id: string, updates: Partial<Person>): Person | null {
-    const idx = this.people.findIndex((p) => p.id === id || p.email.toLowerCase() === id.toLowerCase());
-    if (idx === -1) return null;
-    this.people[idx] = { ...this.people[idx], ...updates };
-    return this.people[idx];
+  async updatePerson(id: string, updates: Partial<Person>): Promise<Person | null> {
+    await this.requireDb();
+    const existing = await this.getPersonById(id);
+    if (!existing) return null;
+    const doc = await PersonModel.findOneAndUpdate({ id: existing.id }, { $set: updates }, { new: true }).lean();
+    return doc ? stripMongoMeta<Person>(doc) : null;
   }
 
-  deletePerson(id: string): boolean {
-    const initialLen = this.people.length;
-    this.people = this.people.filter((p) => p.id !== id && p.email.toLowerCase() !== id.toLowerCase());
-    return this.people.length < initialLen;
+  async deletePerson(id: string): Promise<boolean> {
+    await this.requireDb();
+    const existing = await this.getPersonById(id);
+    if (!existing) return false;
+    const res = await PersonModel.deleteOne({ id: existing.id });
+    return res.deletedCount > 0;
   }
 
   // --- REMINDERS ---
-  getReminders(): Reminder[] {
-    return this.reminders;
+  async getReminders(): Promise<Reminder[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await ReminderModel.find().sort({ createdAt: -1 }).lean();
+    return stripMongoMeta<Reminder[]>(docs);
   }
 
-  getReminderById(id: string): Reminder | undefined {
-    return this.reminders.find((r) => r.id === id);
+  async getReminderById(id: string): Promise<Reminder | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await ReminderModel.findOne({ id }).lean();
+    return doc ? stripMongoMeta<Reminder>(doc) : null;
   }
 
-  createReminder(data: Partial<Reminder>): Reminder {
+  async createReminder(data: Partial<Reminder>): Promise<Reminder> {
+    await this.requireDb();
     const newReminder: Reminder = {
       id: `rem-${Date.now()}`,
       title: data.title || 'New Follow-up Reminder',
@@ -965,33 +1199,37 @@ class MemoryDataStore {
       },
       createdAt: new Date().toISOString(),
     };
-    this.reminders.unshift(newReminder);
+    await ReminderModel.create(newReminder);
     return newReminder;
   }
 
-  updateReminder(id: string, updates: Partial<Reminder>): Reminder | null {
-    const idx = this.reminders.findIndex((r) => r.id === id);
-    if (idx === -1) return null;
-    this.reminders[idx] = { ...this.reminders[idx], ...updates };
-    return this.reminders[idx];
+  async updateReminder(id: string, updates: Partial<Reminder>): Promise<Reminder | null> {
+    await this.requireDb();
+    const doc = await ReminderModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    return doc ? stripMongoMeta<Reminder>(doc) : null;
   }
 
-  deleteReminder(id: string): boolean {
-    const initialLen = this.reminders.length;
-    this.reminders = this.reminders.filter((r) => r.id !== id);
-    return this.reminders.length < initialLen;
+  async deleteReminder(id: string): Promise<boolean> {
+    await this.requireDb();
+    const res = await ReminderModel.deleteOne({ id });
+    return res.deletedCount > 0;
   }
 
   // --- TEMPLATES ---
-  getTemplates(): StageTemplate[] {
-    return this.templates;
+  async getTemplates(): Promise<StageTemplate[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await StageTemplateModel.find().lean();
+    return stripMongoMeta<StageTemplate[]>(docs);
   }
 
-  getTemplateById(id: string): StageTemplate | undefined {
-    return this.templates.find((t) => t.id === id);
+  async getTemplateById(id: string): Promise<StageTemplate | null> {
+    if (!(await this.ensureDb())) return null;
+    const doc = await StageTemplateModel.findOne({ id }).lean();
+    return doc ? stripMongoMeta<StageTemplate>(doc) : null;
   }
 
-  createTemplate(data: Partial<StageTemplate>): StageTemplate {
+  async createTemplate(data: Partial<StageTemplate>): Promise<StageTemplate> {
+    await this.requireDb();
     const id = `tpl-${Date.now()}`;
     const newTemplate: StageTemplate = {
       id,
@@ -1000,57 +1238,110 @@ class MemoryDataStore {
       isDefault: false,
       stages: data.stages || [],
     };
-    this.templates.push(newTemplate);
+    await StageTemplateModel.create(newTemplate);
     return newTemplate;
   }
 
-  updateTemplate(id: string, updates: Partial<StageTemplate>): StageTemplate | null {
-    const idx = this.templates.findIndex((t) => t.id === id);
-    if (idx === -1) return null;
-    this.templates[idx] = { ...this.templates[idx], ...updates };
-    return this.templates[idx];
+  async updateTemplate(id: string, updates: Partial<StageTemplate>): Promise<StageTemplate | null> {
+    await this.requireDb();
+    const doc = await StageTemplateModel.findOneAndUpdate({ id }, { $set: updates }, { new: true }).lean();
+    return doc ? stripMongoMeta<StageTemplate>(doc) : null;
   }
 
-  deleteTemplate(id: string): boolean {
-    const initialLen = this.templates.length;
-    this.templates = this.templates.filter((t) => t.id !== id);
-    return this.templates.length < initialLen;
+  async deleteTemplate(id: string): Promise<boolean> {
+    await this.requireDb();
+    const res = await StageTemplateModel.deleteOne({ id });
+    return res.deletedCount > 0;
   }
 
   // --- ACTIVITY LOGS ---
-  getActivityLogs(): ActivityLog[] {
-    return this.activityLogs;
+  async getActivityLogs(): Promise<ActivityLog[]> {
+    if (!(await this.ensureDb())) return [];
+    const docs = await ActivityLogModel.find().sort({ timestamp: -1 }).limit(100).lean();
+    return stripMongoMeta<ActivityLog[]>(docs);
   }
 
-  logActivity(data: Omit<ActivityLog, 'id' | 'timestamp'>) {
+  async logActivity(data: Omit<ActivityLog, 'id' | 'timestamp'>): Promise<void> {
+    if (!(await this.ensureDb())) return;
     const log: ActivityLog = {
       id: `act-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       timestamp: new Date().toISOString(),
       ...data,
     };
-    this.activityLogs.unshift(log);
-    if (this.activityLogs.length > 100) {
-      this.activityLogs.pop();
-    }
+    await ActivityLogModel.create(log);
   }
 
   // --- DASHBOARD AGGREGATION ---
-  getDashboardData() {
-    this.refreshCalculatedFields();
+  async getDashboardData() {
     const todayStr = new Date().toISOString().split('T')[0];
+    const [stories, dailyTasksToday, environments, deployments, activityLogs] = await Promise.all([
+      this.getStories(),
+      this.getDailyTasks(todayStr),
+      this.getEnvironments(),
+      this.getDeployments(),
+      this.getActivityLogs(),
+    ]);
 
-    const activeStories = this.stories.filter((s) => s.status === 'IN_PROGRESS' || s.status === 'WAITING');
-    const overdueStories = this.stories.filter((s) => s.delayDays > 0 && s.status !== 'COMPLETED');
-    const blockedStories = this.stories.filter((s) => s.status === 'BLOCKED' || s.health === 'BLOCKED');
-    const dueTodayStories = this.stories.filter((s) => s.plannedEnd === todayStr && s.status !== 'COMPLETED');
-    const goLiveSoonStories = this.stories.filter((s) => {
+    const todayMs = new Date(todayStr).getTime();
+    const weekAheadMs = todayMs + 7 * 86400000;
+
+    const activeStories = stories.filter((s) => s.status === 'IN_PROGRESS' || s.status === 'WAITING');
+    const overdueStories = stories.filter((s) => s.delayDays > 0 && s.status !== 'COMPLETED');
+    const blockedStories = stories.filter((s) => s.status === 'BLOCKED' || s.health === 'BLOCKED');
+    const dueTodayStories = stories.filter((s) => s.plannedEnd === todayStr && s.status !== 'COMPLETED');
+    const dueThisWeekStories = stories.filter((s) => {
+      if (s.status === 'COMPLETED' || !s.plannedEnd) return false;
+      const endMs = new Date(s.plannedEnd).getTime();
+      return !isNaN(endMs) && endMs >= todayMs && endMs <= weekAheadMs;
+    });
+    const goLiveSoonStories = stories.filter((s) => {
       if (s.status === 'COMPLETED' || !s.plannedGoLive) return false;
-      const daysToGoLive = calculateDelay(s.plannedGoLive);
-      return daysToGoLive <= 7;
+      const goLiveMs = new Date(s.plannedGoLive).getTime();
+      return !isNaN(goLiveMs) && goLiveMs >= todayMs && goLiveMs <= weekAheadMs;
     });
 
-    const dailyTasksToday = this.getDailyTasks(todayStr);
     const dayOverview = calculateDayOverview(dailyTasksToday);
+
+    const attentionItems = [
+      ...overdueStories.map((s) => ({
+        type: 'OVERDUE' as const,
+        id: s.id,
+        storyId: s.storyId,
+        title: s.title,
+        stage: s.currentStageName || 'Active Stage',
+        dueDate: s.plannedEnd,
+        delay: `+${s.delayDays}d late`,
+        owner: s.primaryOwnerName || s.assignedToName || 'Unassigned',
+        priority: s.priority,
+        status: s.status,
+        health: s.health,
+      })),
+      ...blockedStories.map((s) => ({
+        type: 'BLOCKED' as const,
+        id: s.id,
+        storyId: s.storyId,
+        title: s.title,
+        stage: s.currentStageName || 'Blocked Stage',
+        dueDate: s.plannedEnd,
+        delay: 'Blocked',
+        owner: s.primaryOwnerName || s.assignedToName || 'Unassigned',
+        priority: s.priority,
+        status: s.status,
+        health: s.health,
+      })),
+    ];
+
+    // Dynamic brief generated from live DB tasks & attention items
+    const dailyBrief: string[] = [];
+    dailyTasksToday
+      .filter((t) => !t.completed)
+      .slice(0, 2)
+      .forEach((t) => {
+        dailyBrief.push(t.storyNumber ? `${t.storyNumber}: ${t.title}` : t.title);
+      });
+    attentionItems.slice(0, Math.max(0, 3 - dailyBrief.length)).forEach((item) => {
+      dailyBrief.push(`${item.storyId}: ${item.title} (${item.delay})`);
+    });
 
     return {
       kpis: {
@@ -1058,67 +1349,52 @@ class MemoryDataStore {
         dueTodayCount: dueTodayStories.length,
         overdueCount: overdueStories.length,
         blockedCount: blockedStories.length,
-        dueThisWeekCount: 8,
+        dueThisWeekCount: dueThisWeekStories.length,
         goLiveSoonCount: goLiveSoonStories.length,
       },
-      attentionItems: [
-        ...overdueStories.map((s) => ({
-          type: 'OVERDUE' as const,
-          id: s.id,
-          storyId: s.storyId,
-          title: s.title,
-          stage: s.currentStageName || 'Active Stage',
-          dueDate: s.plannedEnd,
-          delay: `+${s.delayDays}d late`,
-          owner: s.primaryOwnerName,
-          priority: s.priority,
-          status: s.status,
-          health: s.health,
-        })),
-        ...blockedStories.map((s) => ({
-          type: 'BLOCKED' as const,
-          id: s.id,
-          storyId: s.storyId,
-          title: s.title,
-          stage: s.currentStageName || 'Blocked Stage',
-          dueDate: s.plannedEnd,
-          delay: 'Blocked',
-          owner: s.primaryOwnerName,
-          priority: s.priority,
-          status: s.status,
-          health: s.health,
-        })),
-      ],
-      storiesHealth: this.stories.slice(0, 6).map((s) => ({
+      attentionItems,
+      storiesHealth: stories.slice(0, 6).map((s) => ({
         id: s.id,
         storyId: s.storyId,
         title: s.title,
         progress: s.progress,
-        currentStage: s.currentStageName || 'Development',
+        currentStage: s.currentStageName || 'Not Started',
         health: s.health,
         delayDays: s.delayDays,
-        nextAction: s.nextAction?.title || 'Deliver scheduled milestone',
+        nextAction: s.nextAction?.title || 'No next action defined',
         waitingFor: s.waitingFor?.who,
       })),
       dayOverview,
-      environments: this.environments,
-      recentDeployments: this.deployments.slice(0, 4),
-      recentActivity: this.activityLogs.slice(0, 6),
-      dailyBrief: [
-        'Complete US-1042 N2P build verification & payment testing',
-        'Follow up with Neha Sharma on Business UAT coupon signoff',
-        'Review PR #412 for Passkeys WebAuthn security implementation',
-      ],
+      environments,
+      recentDeployments: deployments.slice(0, 4),
+      recentActivity: activityLogs.slice(0, 6),
+      dailyBrief,
     };
   }
 
   // --- REPORTS AGGREGATION ---
-  getReportsData() {
-    const totalStories = this.stories.length;
-    const completedStories = this.stories.filter((s) => s.status === 'COMPLETED').length;
-    const inProgress = this.stories.filter((s) => s.status === 'IN_PROGRESS').length;
-    const blocked = this.stories.filter((s) => s.health === 'BLOCKED').length;
-    const delayed = this.stories.filter((s) => s.health === 'DELAYED').length;
+  async getReportsData() {
+    const [stories, teams] = await Promise.all([this.getStories(), this.getTeams()]);
+    const totalStories = stories.length;
+    const completedStories = stories.filter((s) => s.status === 'COMPLETED').length;
+    const inProgress = stories.filter((s) => s.status === 'IN_PROGRESS').length;
+    const blocked = stories.filter((s) => s.health === 'BLOCKED').length;
+    const delayed = stories.filter((s) => s.health === 'DELAYED').length;
+
+    const stageCounts = new Map<string, number>();
+    stories.forEach((story) => {
+      const activeStage =
+        story.currentStageName ||
+        story.stages?.find((st) => st.status === 'IN_PROGRESS' || st.status === 'WAITING' || st.status === 'BLOCKED')?.name ||
+        story.stages?.[0]?.name ||
+        'Unassigned';
+      stageCounts.set(activeStage, (stageCounts.get(activeStage) || 0) + 1);
+    });
+
+    const stageDistribution = Array.from(stageCounts.entries()).map(([stage, count]) => ({
+      stage,
+      count,
+    }));
 
     return {
       overview: {
@@ -1127,40 +1403,43 @@ class MemoryDataStore {
         inProgress,
         blocked,
         delayed,
-        completionRate: Math.round((completedStories / totalStories) * 100),
+        completionRate: totalStories > 0 ? Math.round((completedStories / totalStories) * 100) : 0,
       },
-      stageDistribution: [
-        { stage: 'Partner Discussion', count: 1 },
-        { stage: 'Development', count: 2 },
-        { stage: 'Program Specification', count: 1 },
-        { stage: 'Code Review', count: 1 },
-        { stage: 'Test Scenario Delivery', count: 1 },
-        { stage: 'IT UAT', count: 1 },
-        { stage: 'Business UAT', count: 1 },
-        { stage: 'N2P Testing', count: 1 },
-        { stage: 'InfoSec', count: 1 },
-      ],
-      teamVelocity: this.teams.map((t) => ({
+      stageDistribution,
+      teamVelocity: teams.map((t) => ({
         team: t.name,
         code: t.code,
-        activeStories: this.stories.filter((s) => s.teamId === t.id).length,
+        activeStories: stories.filter((s) => s.teamId === t.id).length,
       })),
     };
   }
 
   // --- GLOBAL SEARCH ---
-  searchAll(query: string) {
+  async searchAll(query: string) {
     if (!query || query.trim().length === 0) {
       return { stories: [], stages: [], tickets: [], quickTasks: [], people: [], teams: [] };
     }
     const q = query.toLowerCase().trim();
 
-    const stories = this.stories
-      .filter((s) => s.storyId.toLowerCase().includes(q) || s.title.toLowerCase().includes(q) || s.tags.some((t) => t.toLowerCase().includes(q)))
+    const [allStories, allTickets, allQuickTasks, allPeople, allTeams] = await Promise.all([
+      this.getStories(),
+      this.getTickets(),
+      this.getQuickTasks(),
+      this.getPeople(),
+      this.getTeams(),
+    ]);
+
+    const stories = allStories
+      .filter(
+        (s) =>
+          s.storyId.toLowerCase().includes(q) ||
+          s.title.toLowerCase().includes(q) ||
+          (s.tags || []).some((t) => t.toLowerCase().includes(q))
+      )
       .slice(0, 5);
 
     const stages: { storyId: string; storyNumber: string; stageName: string; status: string; environment?: string }[] = [];
-    this.stories.forEach((s) => {
+    allStories.forEach((s) => {
       s.stages?.forEach((st) => {
         if (st.name.toLowerCase().includes(q)) {
           stages.push({
@@ -1174,19 +1453,24 @@ class MemoryDataStore {
       });
     });
 
-    const tickets = this.tickets
+    const tickets = allTickets
       .filter((t) => t.ticketId.toLowerCase().includes(q) || t.title.toLowerCase().includes(q))
       .slice(0, 5);
 
-    const quickTasks = this.quickTasks
+    const quickTasks = allQuickTasks
       .filter((qt) => qt.taskId.toLowerCase().includes(q) || qt.title.toLowerCase().includes(q))
       .slice(0, 5);
 
-    const people = this.people
-      .filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q) || p.teamName.toLowerCase().includes(q))
+    const people = allPeople
+      .filter(
+        (p) =>
+          p.name.toLowerCase().includes(q) ||
+          p.role.toLowerCase().includes(q) ||
+          p.teamName.toLowerCase().includes(q)
+      )
       .slice(0, 5);
 
-    const teams = this.teams
+    const teams = allTeams
       .filter((t) => t.name.toLowerCase().includes(q) || t.code.toLowerCase().includes(q))
       .slice(0, 5);
 
@@ -1194,12 +1478,11 @@ class MemoryDataStore {
   }
 }
 
-// Global singleton for Next.js hot-reload persistence
 declare global {
-  var memoryDataStoreInstance: MemoryDataStore | undefined;
+  var mongoDataStoreInstance: MongoDataStore | undefined;
 }
 
-export const dataStore = global.memoryDataStoreInstance || new MemoryDataStore();
+export const dataStore = global.mongoDataStoreInstance || new MongoDataStore();
 if (process.env.NODE_ENV !== 'production') {
-  global.memoryDataStoreInstance = dataStore;
+  global.mongoDataStoreInstance = dataStore;
 }

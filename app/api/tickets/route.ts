@@ -9,7 +9,7 @@ export async function GET(req: NextRequest) {
     const stageId = searchParams.get('stageId') || undefined;
     const status = (searchParams.get('status') as StoryStatus) || undefined;
 
-    const tickets = dataStore.getTickets({ storyId, stageId, status });
+    const tickets = await dataStore.getTickets({ storyId, stageId, status });
     return NextResponse.json({ success: true, data: tickets });
   } catch (error) {
     return NextResponse.json(
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const ticket = dataStore.createTicket(body);
+    const ticket = await dataStore.createTicket(body);
     return NextResponse.json(
       { success: true, data: ticket, message: `Ticket ${ticket.ticketId} created successfully` },
       { status: 201 }

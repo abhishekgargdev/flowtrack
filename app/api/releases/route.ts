@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const releases = dataStore.getReleases();
+    const releases = await dataStore.getReleases();
     return NextResponse.json({ success: true, data: releases });
   } catch (error) {
     return NextResponse.json(
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const release = dataStore.createRelease(body);
+    const release = await dataStore.createRelease(body);
     return NextResponse.json(
       { success: true, data: release, message: `Release ${release.releaseId} created successfully` },
       { status: 201 }

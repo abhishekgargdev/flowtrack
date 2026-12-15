@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const template = dataStore.getTemplateById(id);
+    const template = await dataStore.getTemplateById(id);
     if (!template) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Template not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateTemplate(id, body);
+    const updated = await dataStore.updateTemplate(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Template not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteTemplate(id);
+    const deleted = await dataStore.deleteTemplate(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Template not found' } },

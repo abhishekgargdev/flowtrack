@@ -1,22 +1,119 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Rocket, AlertTriangle, Layers } from 'lucide-react';
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight } from 'lucide-react';
+import { UserStory, Release, Reminder } from '@/types';
+
+interface CalendarEvent {
+  dateStr: string;
+  id: string;
+  href?: string;
+  title: string;
+  type: 'STORY' | 'GOLIVE' | 'RELEASE' | 'REMINDER';
+  color: string;
+}
 
 export default function CalendarPage() {
-  const [currentMonth, setCurrentMonth] = useState('October 2026');
+  const [viewDate, setViewDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [stories, setStories] = useState<UserStory[]>([]);
+  const [releases, setReleases] = useState<Release[]>([]);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const events = [
-    { day: 5, id: 'US-1042', title: 'US-1042 N2P Staging Testing Target', type: 'STAGE', color: 'text-violet-400 bg-violet-500/10 border-violet-500/20' },
-    { day: 6, id: 'US-1047', title: 'US-1047 Business UAT Review with Neha', type: 'DEADLINE', color: 'text-amber-400 bg-amber-500/10 border-amber-500/20' },
-    { day: 8, id: 'US-1042', title: 'US-1042 Target Production Go-Live', type: 'GOLIVE', color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
-    { day: 12, id: 'US-1045', title: 'US-1045 Passkeys MFA Code Review Signoff', type: 'STAGE', color: 'text-sky-400 bg-sky-500/10 border-sky-500/20' },
-    { day: 20, id: 'REL-1', title: 'Release 2026.09 Production Cutover Window', type: 'RELEASE', color: 'text-brand bg-brand/10 border-brand/20' },
-  ];
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch('/api/stories').then((r) => r.json()).catch(() => ({ success: false })),
+      fetch('/api/releases').then((r) => r.json()).catch(() => ({ success: false })),
+      fetch('/api/reminders').then((r) => r.json()).catch(() => ({ success: false })),
+    ])
+      .then(([storiesRes, releasesRes, remindersRes]) => {
+        if (!active) return;
+        if (storiesRes.success && Array.isArray(storiesRes.data)) setStories(storiesRes.data);
+        if (releasesRes.success && Array.isArray(releasesRes.data)) setReleases(releasesRes.data);
+        if (remindersRes.success && Array.isArray(remindersRes.data)) setReminders(remindersRes.data);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-  // Simple clean 31-day calendar grid for October 2026
-  const daysInMonth = Array.from({ length: 31 }, (_, i) => i + 1);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const events = useMemo<CalendarEvent[]>(() => {
+    const list: CalendarEvent[] = [];
+
+    stories.forEach((story) => {
+      if (story.plannedEnd) {
+        list.push({
+          dateStr: story.plannedEnd.slice(0, 10),
+          id: story.id,
+          href: `/stories/${story.id}`,
+          title: `${story.storyId}: ${story.title}`,
+          type: 'STORY',
+          color: 'text-sky-400 bg-sky-500/10 border-sky-500/20',
+        });
+      }
+      if (story.plannedGoLive) {
+        list.push({
+          dateStr: story.plannedGoLive.slice(0, 10),
+          id: `${story.id}-golive`,
+          href: `/stories/${story.id}`,
+          title: `${story.storyId} Go-Live Target`,
+          type: 'GOLIVE',
+          color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+        });
+      }
+    });
+
+    releases.forEach((rel) => {
+      const target = rel.targetDate || rel.goLive || rel.plannedEnd;
+      if (target) {
+        list.push({
+          dateStr: target.slice(0, 10),
+          id: rel.id,
+          href: '/releases',
+          title: `${rel.releaseId}: ${rel.name}`,
+          type: 'RELEASE',
+          color: 'text-brand bg-brand/10 border-brand/20',
+        });
+      }
+    });
+
+    reminders.forEach((rem) => {
+      if (rem.reminderDate && rem.status === 'PENDING') {
+        list.push({
+          dateStr: rem.reminderDate.slice(0, 10),
+          id: rem.id,
+          href: '/reminders',
+          title: rem.title,
+          type: 'REMINDER',
+          color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+        });
+      }
+    });
+
+    return list;
+  }, [stories, releases, reminders]);
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const monthLabel = viewDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const firstDayOffset = new Date(year, month, 1).getDay();
+  const totalDaysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayStr = new Date().toISOString().split('T')[0];
+
+  const leadingBlanks = Array.from({ length: firstDayOffset }, (_, i) => i);
+  const daysInMonth = Array.from({ length: totalDaysInMonth }, (_, i) => i + 1);
+
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+  const monthEventsCount = events.filter((e) => e.dateStr.startsWith(monthPrefix)).length;
 
   return (
     <div className="space-y-6">
@@ -30,16 +127,32 @@ export default function CalendarPage() {
             Milestones & Deadlines Calendar
           </h1>
           <p className="text-xs text-secondary-color">
-            Story deadlines, environment freezes, and scheduled production Go-Live events.
+            Live story deadlines, scheduled production Go-Live targets, releases, and pending reminders ({monthEventsCount} this month).
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <button className="p-1.5 rounded-lg border border-subtle bg-surface text-secondary-color hover:text-primary-color">
+          <button
+            onClick={() => setViewDate(new Date(year, month - 1, 1))}
+            className="p-1.5 rounded-lg border border-subtle bg-surface text-secondary-color hover:text-primary-color cursor-pointer"
+            aria-label="Previous month"
+          >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-xs font-semibold text-primary-color px-2">{currentMonth}</span>
-          <button className="p-1.5 rounded-lg border border-subtle bg-surface text-secondary-color hover:text-primary-color">
+          <button
+            onClick={() => {
+              const now = new Date();
+              setViewDate(new Date(now.getFullYear(), now.getMonth(), 1));
+            }}
+            className="text-xs font-semibold text-primary-color px-2.5 py-1 rounded-lg hover:bg-surface-subtle cursor-pointer"
+          >
+            {monthLabel}
+          </button>
+          <button
+            onClick={() => setViewDate(new Date(year, month + 1, 1))}
+            className="p-1.5 rounded-lg border border-subtle bg-surface text-secondary-color hover:text-primary-color cursor-pointer"
+            aria-label="Next month"
+          >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
@@ -57,46 +170,56 @@ export default function CalendarPage() {
           <span>Sat</span>
         </div>
 
-        <div className="grid grid-cols-7 auto-rows-[110px] divide-x divide-y divide-subtle">
-          {daysInMonth.map((day) => {
-            const dayEvents = events.filter((e) => e.day === day);
-            const isToday = day === 5;
+        {loading ? (
+          <div className="p-10 text-center text-xs text-muted-color">Loading calendar milestones from database...</div>
+        ) : (
+          <div className="grid grid-cols-7 auto-rows-[110px] divide-x divide-y divide-subtle">
+            {leadingBlanks.map((blank) => (
+              <div key={`blank-${blank}`} className="p-2 bg-surface-subtle/30" />
+            ))}
 
-            return (
-              <div
-                key={day}
-                className={`p-2 transition-colors relative flex flex-col justify-between ${
-                  isToday ? 'bg-brand/5' : 'hover:bg-surface-subtle'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-xs font-mono font-medium ${
-                      isToday
-                        ? 'w-5 h-5 rounded-full bg-brand text-white flex items-center justify-center font-bold'
-                        : 'text-secondary-color'
-                    }`}
-                  >
-                    {day}
-                  </span>
-                  {isToday && <span className="text-[10px] font-mono text-brand">Today</span>}
-                </div>
+            {daysInMonth.map((day) => {
+              const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+              const dayEvents = events.filter((e) => e.dateStr === dateStr);
+              const isToday = dateStr === todayStr;
 
-                <div className="space-y-1 overflow-y-auto max-h-[75px]">
-                  {dayEvents.map((evt, idx) => (
-                    <div
-                      key={idx}
-                      className={`px-1.5 py-0.5 rounded text-[10px] font-medium border truncate ${evt.color}`}
-                      title={evt.title}
+              return (
+                <div
+                  key={day}
+                  className={`p-2 transition-colors relative flex flex-col justify-between ${
+                    isToday ? 'bg-brand/5' : 'hover:bg-surface-subtle'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`text-xs font-mono font-medium ${
+                        isToday
+                          ? 'w-5 h-5 rounded-full bg-brand text-white flex items-center justify-center font-bold'
+                          : 'text-secondary-color'
+                      }`}
                     >
-                      {evt.title}
-                    </div>
-                  ))}
+                      {day}
+                    </span>
+                    {isToday && <span className="text-[10px] font-mono text-brand">Today</span>}
+                  </div>
+
+                  <div className="space-y-1 overflow-y-auto max-h-[75px]">
+                    {dayEvents.map((evt, idx) => (
+                      <Link
+                        key={`${evt.id}-${idx}`}
+                        href={evt.href || '/stories'}
+                        className={`block px-1.5 py-0.5 rounded text-[10px] font-medium border truncate hover:opacity-90 ${evt.color}`}
+                        title={evt.title}
+                      >
+                        {evt.title}
+                      </Link>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

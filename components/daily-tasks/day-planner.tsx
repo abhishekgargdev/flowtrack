@@ -302,7 +302,7 @@ export function DayPlanner() {
             </span>
           </div>
           <p className="text-xs text-secondary-color">
-            Cross-team syncs: Business UAT scenario follow-ups with Neha, DBA reviews with David.
+            Cross-team syncs, code reviews, UAT scenario verifications, and blocker follow-ups.
           </p>
         </div>
 

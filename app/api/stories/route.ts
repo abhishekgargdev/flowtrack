@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     const releaseId = searchParams.get('releaseId') || undefined;
     const search = searchParams.get('search') || undefined;
 
-    const stories = dataStore.getStories({ status, priority, health, teamId, releaseId, search });
+    const stories = await dataStore.getStories({ status, priority, health, teamId, releaseId, search });
     return NextResponse.json({
       success: true,
       data: stories,
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const story = dataStore.createStory(body);
+    const story = await dataStore.createStory(body);
     return NextResponse.json(
       {
         success: true,

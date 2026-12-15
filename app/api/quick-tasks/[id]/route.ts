@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const task = dataStore.getQuickTasks().find((q) => q.id === id || q.taskId.toLowerCase() === id.toLowerCase());
+    const task = await dataStore.getQuickTaskById(id);
     if (!task) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Quick task not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateQuickTask(id, body);
+    const updated = await dataStore.updateQuickTask(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Quick task not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteQuickTask(id);
+    const deleted = await dataStore.deleteQuickTask(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Quick task not found' } },

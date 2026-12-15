@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const activity = dataStore.getActivityLogs();
+    const activity = await dataStore.getActivityLogs();
     return NextResponse.json({ success: true, data: activity });
   } catch (error) {
     return NextResponse.json(

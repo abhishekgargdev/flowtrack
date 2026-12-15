@@ -1,12 +1,41 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useTheme } from '@/components/theme/theme-context';
-import { Settings, Palette, Check, Users2, Database, Sparkles, Shield, Server } from 'lucide-react';
+import { Settings, Palette, Check, Users2, Database } from 'lucide-react';
+
+interface RuntimeHealth {
+  isConfigured: boolean;
+  isConnected: boolean;
+  dbName: string;
+  error?: string;
+  counts: {
+    stories: number;
+    stages: number;
+    masterStages: number;
+    teams: number;
+    environments: number;
+    dailyTasks: number;
+    quickTasks: number;
+    releases: number;
+    people: number;
+    reminders: number;
+  };
+}
 
 export default function SettingsPage() {
   const { currentTheme, setTheme, availableThemes } = useTheme();
+  const [health, setHealth] = useState<RuntimeHealth | null>(null);
+
+  useEffect(() => {
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.success && res.data) setHealth(res.data);
+      })
+      .catch(console.error);
+  }, []);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -21,12 +50,12 @@ export default function SettingsPage() {
             System Settings & Themes
           </h1>
           <p className="text-xs text-secondary-color">
-            Customize your visual theme, manage functional teams, and inspect deployment database connectors.
+            Customize your visual theme, manage functional teams, and inspect MongoDB runtime connectivity.
           </p>
         </div>
       </div>
 
-      {/* Theme Selector Section (Explicit User Request) */}
+      {/* Theme Selector Section */}
       <div className="rounded-xl border border-subtle bg-surface p-6 space-y-4 shadow-xs">
         <div className="flex items-center justify-between pb-3 border-b border-subtle">
           <div className="flex items-center gap-2.5">
@@ -127,22 +156,48 @@ export default function SettingsPage() {
           <div className="p-3 rounded-lg bg-surface-subtle border border-subtle space-y-1">
             <span className="text-muted-color text-[11px]">Storage Engine</span>
             <div className="font-semibold text-primary-color flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
-              <span>Hybrid DAL (Active)</span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  health?.isConnected ? 'bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+              <span>
+                {!health
+                  ? 'Checking MongoDB...'
+                  : health.isConnected
+                  ? `MongoDB (${health.dbName})`
+                  : 'Disconnected'}
+              </span>
             </div>
-            <p className="text-[10px] text-muted-color">Mongoose Models + Resilient In-Memory Fallback</p>
+            <p className="text-[10px] text-muted-color">
+              {health?.error || 'Live Mongoose persistence via MONGODB_URI'}
+            </p>
           </div>
 
           <div className="p-3 rounded-lg bg-surface-subtle border border-subtle space-y-1">
-            <span className="text-muted-color text-[11px]">Seeded Deliverables</span>
-            <div className="font-semibold text-primary-color font-mono">10 Stories · 120 Stages</div>
-            <p className="text-[10px] text-muted-color">Full realistic SDLC test data preloaded</p>
+            <span className="text-muted-color text-[11px]">Stored Deliverables</span>
+            <div className="font-semibold text-primary-color font-mono">
+              {health
+                ? `${health.counts.stories} Stories · ${health.counts.stages} Stages`
+                : 'Loading...'}
+            </div>
+            <p className="text-[10px] text-muted-color">
+              {health
+                ? `${health.counts.teams} teams · ${health.counts.releases} releases · ${health.counts.dailyTasks} daily tasks`
+                : 'Querying database collections'}
+            </p>
           </div>
 
           <div className="p-3 rounded-lg bg-surface-subtle border border-subtle space-y-1">
-            <span className="text-muted-color text-[11px]">Environment Status</span>
-            <div className="font-semibold text-emerald-400 font-mono">DEV → UAT → N2P → PROD</div>
-            <p className="text-[10px] text-muted-color">4 cluster gateways online</p>
+            <span className="text-muted-color text-[11px]">Environment Gateways</span>
+            <div className="font-semibold text-emerald-400 font-mono">
+              {health ? `${health.counts.environments} Configured` : 'Loading...'}
+            </div>
+            <p className="text-[10px] text-muted-color">
+              {health && health.counts.environments === 0
+                ? 'Run npm run seed to populate default gateways'
+                : 'Live cluster gateways from MongoDB'}
+            </p>
           </div>
         </div>
       </div>

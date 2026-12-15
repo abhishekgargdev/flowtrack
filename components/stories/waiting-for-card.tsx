@@ -19,7 +19,7 @@ export function WaitingForCard({
   storyNumber = '',
   stageName = 'Current Stage',
   waitingFor,
-  plannedEnd = '2026-10-06',
+  plannedEnd = new Date().toISOString().split('T')[0],
   delayDays = 0,
 }: WaitingForCardProps) {
   const [isReminderOpen, setIsReminderOpen] = useState(false);

@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const reminder = dataStore.getReminderById(id);
+    const reminder = await dataStore.getReminderById(id);
     if (!reminder) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateReminder(id, body);
+    const updated = await dataStore.updateReminder(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },
@@ -54,7 +54,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteReminder(id);
+    const deleted = await dataStore.deleteReminder(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Reminder not found' } },

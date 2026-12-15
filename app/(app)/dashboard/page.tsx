@@ -4,8 +4,8 @@ import { DashboardView } from '@/components/dashboard/dashboard-view';
 
 export const dynamic = 'force-dynamic';
 
-export default function DashboardPage() {
-  const dashboardData = dataStore.getDashboardData();
+export default async function DashboardPage() {
+  const dashboardData = await dataStore.getDashboardData();
 
   return <DashboardView data={dashboardData} />;
 }

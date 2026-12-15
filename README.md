@@ -69,10 +69,10 @@ FlowTrack is a full-stack personal software development delivery command center.
 - **Language**: TypeScript (Strict)
 - **Styling**: Tailwind CSS v4 with custom CSS variable themes
 - **Icons**: Lucide React
-- **Animations**: Motion & Canvas Confetti
+- **Animations**: Tailwind CSS (`tw-animate-css`) & Canvas Confetti
 - **Database Layer**:
-  - Mongoose & MongoDB Atlas compatible
-  - Unified Hybrid Data Access Layer (DAL) with resilient in-memory fallback for zero-configuration instant development and demoing
+  - Mongoose & MongoDB (local or MongoDB Atlas)
+  - Direct MongoDB Data Access Layer (`lib/db/data-store.ts`) with optional CLI seeding (`npm run seed`)
 
 ---
 
@@ -89,12 +89,21 @@ npm install
 Copy `.env.example` to `.env`:
 
 ```bash
-# Optional: Set MongoDB connection string. If omitted, FlowTrack runs on the in-memory DAL
-MONGODB_URI="mongodb+srv://..."
+MONGODB_URI="mongodb://localhost:27017"
 MONGODB_DB_NAME="flowtrack"
 ```
 
-### 3. Run Development Server
+### 3. Seed Sample Data (Optional)
+
+Populate MongoDB with initial master stages, teams, environments, and sample stories:
+
+```bash
+npm run seed
+# Or reset and re-seed all collections:
+npm run seed:reset
+```
+
+### 4. Run Development Server
 
 ```bash
 npm run dev
@@ -102,9 +111,10 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) to view FlowTrack.
 
-### 4. Build for Production
+### 5. Quality Checks & Production Build
 
 ```bash
+npm run check
 npm run build
 npm run start
 ```
@@ -150,8 +160,11 @@ npm run start
   ├── reminders/                    # ReminderModal generator
   └── shared/                       # Badges, Skeletons, CommandPalette
 /lib
-  ├── db/                           # Mongoose models, data-store DAL, mock-data
-  └── calculations.ts               # Delay, progress, health calculations
+  ├── db/                           # Mongoose connection, models, and MongoDB data-store DAL
+  └── calculations.ts               # Delay, progress, health, and stage builder helpers
+/scripts
+  ├── seed.mjs                      # MongoDB seeding CLI (`npm run seed`)
+  └── seed-data.mjs                 # Seed dataset for optional local/demo setup
 /types                              # Shared TypeScript models
 /docs                               # Implementation documentation
 ```

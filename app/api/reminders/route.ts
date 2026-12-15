@@ -4,7 +4,7 @@ import { generateReminderMessages } from '@/lib/calculations';
 
 export async function GET() {
   try {
-    const reminders = dataStore.getReminders();
+    const reminders = await dataStore.getReminders();
     return NextResponse.json({ success: true, data: reminders });
   } catch (error) {
     return NextResponse.json(
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
       daysLate: body.daysLate || 0,
     });
 
-    const reminder = dataStore.createReminder({
+    const reminder = await dataStore.createReminder({
       ...body,
       generatedMessages: messages,
     });

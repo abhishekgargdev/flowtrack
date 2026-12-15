@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const templates = dataStore.getTemplates();
+    const templates = await dataStore.getTemplates();
     return NextResponse.json({ success: true, data: templates });
   } catch (error) {
     return NextResponse.json(
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const template = dataStore.createTemplate(body);
+    const template = await dataStore.createTemplate(body);
     return NextResponse.json(
       { success: true, data: template, message: `Template ${template.name} created successfully` },
       { status: 201 }

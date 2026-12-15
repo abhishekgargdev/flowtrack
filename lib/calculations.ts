@@ -1,4 +1,4 @@
-import { HealthStatus, StoryStage, UserStory, DailyTask } from '@/types';
+import { HealthStatus, StoryStage, UserStory, DailyTask, MasterStage, EnvironmentCode } from '@/types';
 
 /**
  * Calculates story progress based on active stages completed
@@ -136,4 +136,102 @@ export function calculateDayOverview(dailyTasks: DailyTask[]) {
     afternoonCount: afternoonTasks.length,
     eveningCount: eveningTasks.length,
   };
+}
+
+const DEFAULT_STAGE_DEFINITIONS: {
+  name: string;
+  code: string;
+  environment: EnvironmentCode | 'NONE';
+  defaultTeamCode: string;
+  estimatedDays: number;
+  defaultChecklist: string[];
+}[] = [
+  { name: 'Partner Discussion', code: 'PARTNER', environment: 'NONE', defaultTeamCode: 'BIZ', estimatedDays: 2, defaultChecklist: ['Review business scope', 'Identify API dependencies', 'Signoff initial brief'] },
+  { name: 'Development', code: 'DEV', environment: 'DEV', defaultTeamCode: 'BE', estimatedDays: 5, defaultChecklist: ['Unit tests written & passing', 'Error handling completed', 'PR opened & linked'] },
+  { name: 'Program Specification', code: 'SPEC', environment: 'NONE', defaultTeamCode: 'BE', estimatedDays: 2, defaultChecklist: ['Architecture RFC approved', 'Schema migration defined'] },
+  { name: 'Code Review', code: 'CR', environment: 'DEV', defaultTeamCode: 'BE', estimatedDays: 2, defaultChecklist: ['Static analysis passed', 'Peer approvals received'] },
+  { name: 'Test Scenario Delivery', code: 'TSD', environment: 'NONE', defaultTeamCode: 'QA', estimatedDays: 2, defaultChecklist: ['Test scenarios documented', 'Boundary conditions mapped'] },
+  { name: 'IT UAT', code: 'IT_UAT', environment: 'UAT', defaultTeamCode: 'QA', estimatedDays: 3, defaultChecklist: ['Regression suite executed', 'Zero P1 bugs open'] },
+  { name: 'Business UAT', code: 'BIZ_UAT', environment: 'UAT', defaultTeamCode: 'BIZ', estimatedDays: 3, defaultChecklist: ['Stakeholder acceptance demo', 'Edge case sign-off'] },
+  { name: 'N2P Patch Delivery', code: 'N2P_DEP', environment: 'N2P', defaultTeamCode: 'OPS', estimatedDays: 1, defaultChecklist: ['Tag release branch', 'Deploy to N2P staging cluster'] },
+  { name: 'N2P Testing', code: 'N2P_TST', environment: 'N2P', defaultTeamCode: 'QA', estimatedDays: 2, defaultChecklist: ['Smoke tests passed', 'Latency benchmarks verified'] },
+  { name: 'InfoSec', code: 'SEC', environment: 'N2P', defaultTeamCode: 'SEC', estimatedDays: 2, defaultChecklist: ['Vulnerability scan clear', 'InfoSec sign-off'] },
+  { name: 'Production Patch Delivery', code: 'PROD_DEP', environment: 'PROD', defaultTeamCode: 'REL', estimatedDays: 1, defaultChecklist: ['Change pack approved', 'Rollback plan verified'] },
+  { name: 'Go Live', code: 'GOLIVE', environment: 'PROD', defaultTeamCode: 'REL', estimatedDays: 1, defaultChecklist: ['Production cutover verified', 'Telemetry healthy'] },
+];
+
+function addDaysIso(baseDateStr: string, days: number): string {
+  const base = new Date(baseDateStr);
+  if (isNaN(base.getTime())) {
+    const now = new Date();
+    now.setDate(now.getDate() + days);
+    return now.toISOString().split('T')[0];
+  }
+  base.setDate(base.getDate() + days);
+  return base.toISOString().split('T')[0];
+}
+
+/**
+ * Builds an ordered stage ladder for a newly created story from DB master stages or structural defaults.
+ */
+export function buildStandardStages(
+  storyId: string,
+  options?: {
+    plannedStart?: string;
+    ownerId?: string;
+    ownerName?: string;
+    teamId?: string;
+    teamName?: string;
+    repository?: string;
+    branch?: string;
+    masterStages?: (Pick<MasterStage, 'name' | 'order' | 'environment' | 'defaultTeamCode' | 'estimatedDays' | 'defaultChecklist'> & { code?: string })[];
+  }
+): StoryStage[] {
+  const startBase = options?.plannedStart || new Date().toISOString().split('T')[0];
+  const defs =
+    options?.masterStages && options.masterStages.length > 0
+      ? [...options.masterStages].sort((a, b) => a.order - b.order)
+      : DEFAULT_STAGE_DEFINITIONS.map((d, idx) => ({ ...d, order: idx + 1 }));
+
+  let dayCursor = 0;
+  return defs.map((def, idx) => {
+    const order = idx + 1;
+    const est = Math.max(1, def.estimatedDays || 2);
+    const stageStart = addDaysIso(startBase, dayCursor);
+    const stageEnd = addDaysIso(startBase, dayCursor + est);
+    dayCursor += est;
+
+    const checklistItems = (def.defaultChecklist && def.defaultChecklist.length > 0
+      ? def.defaultChecklist
+      : [`Prepare prerequisites for ${def.name}`, `Verify and sign off ${def.name}`]
+    ).map((text, cIdx) => ({
+      id: `c-${storyId}-${order}-${cIdx + 1}`,
+      text,
+      completed: false,
+    }));
+
+    return {
+      id: `stage-${storyId}-${order}`,
+      storyId,
+      name: def.name,
+      code: 'code' in def ? def.code : undefined,
+      order,
+      status: 'NOT_STARTED',
+      ownerId: options?.ownerId || '',
+      ownerName: options?.ownerName || 'Unassigned',
+      assignedTo: options?.ownerId || '',
+      assignedToName: options?.ownerName || 'Unassigned',
+      teamId: options?.teamId || '',
+      teamName: options?.teamName || def.defaultTeamCode || 'Engineering',
+      plannedStart: stageStart,
+      plannedEnd: stageEnd,
+      delayDays: 0,
+      environment: (def.environment || 'NONE') as StoryStage['environment'],
+      branch: options?.branch,
+      repository: options?.repository || '',
+      description: `Execute ${def.name} verification and handoff to subsequent stage.`,
+      checklist: checklistItems,
+      subStages: [],
+    };
+  });
 }

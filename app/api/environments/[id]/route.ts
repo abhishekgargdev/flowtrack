@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const env = dataStore.getEnvironmentById(id);
+    const env = await dataStore.getEnvironmentById(id);
     if (!env) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Environment not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateEnvironment(id, body);
+    const updated = await dataStore.updateEnvironment(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Environment not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteEnvironment(id);
+    const deleted = await dataStore.deleteEnvironment(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Environment not found' } },

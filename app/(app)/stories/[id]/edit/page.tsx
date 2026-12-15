@@ -25,7 +25,7 @@ export default function EditStoryPage() {
   const [status, setStatus] = useState<StoryStatus>('IN_PROGRESS');
   const [hierarchyLevel, setHierarchyLevel] = useState<'PARENT' | 'CHILD' | 'SUB_CHILD'>('PARENT');
   const [stageName, setStageName] = useState('');
-  const [assignedToName, setAssignedToName] = useState('Abhishek Garg');
+  const [assignedToName, setAssignedToName] = useState('');
   const [plannedStart, setPlannedStart] = useState('');
   const [plannedEnd, setPlannedEnd] = useState('');
   const [actualStart, setActualStart] = useState('');
@@ -57,19 +57,19 @@ export default function EditStoryPage() {
           setStatus(s.status);
           setHierarchyLevel((s.hierarchyLevel as any) || (s.parentId ? 'CHILD' : 'PARENT'));
           setStageName(s.stageName || '');
-          setAssignedToName(s.assignedToName || s.developedBy || s.primaryOwnerName || 'Abhishek Garg');
+          setAssignedToName(s.assignedToName || s.developedBy || s.primaryOwnerName || '');
           setPlannedStart(s.plannedStart || '');
           setPlannedEnd(s.plannedEnd || '');
           setActualStart(s.actualStart || '');
           setActualEnd(s.actualEnd || '');
           setPlannedGoLive(s.plannedGoLive || '');
-          setRepository(s.repository || 'flowtrack-web');
+          setRepository(s.repository || '');
           setMainBranch(s.mainBranch || 'main');
           setGitBranch(s.gitBranch || s.storyBranch || '');
           setAzureDevOpsId(s.azureDevOpsId || '');
           setStoryPoints(s.storyPoints || 5);
           setOriginalEstimateHours(s.originalEstimateHours || 40);
-          setSprint(s.sprint || 'Sprint 2026.10-A');
+          setSprint(s.sprint || '');
           setTags((s.tags || []).join(', '));
         }
       })
@@ -99,9 +99,9 @@ export default function EditStoryPage() {
         status,
         hierarchyLevel,
         stageName: stageName.trim() || undefined,
-        assignedTo: 'person-1',
-        assignedToName: assignedToName.trim() || 'Abhishek Garg',
-        developedBy: assignedToName.trim() || 'Abhishek Garg',
+        assignedTo: '',
+        assignedToName: assignedToName.trim() || 'Unassigned',
+        developedBy: assignedToName.trim() || 'Unassigned',
         plannedStart,
         plannedEnd,
         plannedGoLive: plannedGoLive || undefined,

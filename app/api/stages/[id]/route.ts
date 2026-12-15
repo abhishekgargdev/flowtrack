@@ -9,21 +9,19 @@ export async function GET(
     const { id } = await params;
 
     // Check Master Stages catalog first
-    const masterStage = dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(id);
     if (masterStage) {
       return NextResponse.json({ success: true, data: masterStage, isMaster: true });
     }
 
     // Check active User Story stages
-    for (const story of dataStore.stories) {
-      const stage = story.stages?.find((s) => s.id === id);
-      if (stage) {
-        return NextResponse.json({
-          success: true,
-          data: { ...stage, storyNumber: story.storyId, storyTitle: story.title },
-          isMaster: false,
-        });
-      }
+    const match = await dataStore.getStoryByStageId(id);
+    if (match) {
+      return NextResponse.json({
+        success: true,
+        data: { ...match.stage, storyNumber: match.story.storyId, storyTitle: match.story.title },
+        isMaster: false,
+      });
     }
 
     return NextResponse.json(
@@ -47,9 +45,9 @@ export async function PATCH(
     const body = await req.json();
 
     // Check Master Stages catalog first
-    const masterStage = dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(id);
     if (masterStage) {
-      const updatedMaster = dataStore.updateMasterStage(masterStage.id, body);
+      const updatedMaster = await dataStore.updateMasterStage(masterStage.id, body);
       return NextResponse.json({
         success: true,
         data: updatedMaster,
@@ -58,22 +56,15 @@ export async function PATCH(
     }
 
     // Otherwise check Story stages
-    let targetStoryId: string | null = null;
-    for (const story of dataStore.stories) {
-      if (story.stages?.some((s) => s.id === id)) {
-        targetStoryId = story.id;
-        break;
-      }
-    }
-
-    if (!targetStoryId) {
+    const match = await dataStore.getStoryByStageId(id);
+    if (!match) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Delivery stage not found' } },
         { status: 404 }
       );
     }
 
-    const updated = dataStore.updateStage(targetStoryId, id, body);
+    const updated = await dataStore.updateStage(match.story.id, id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Failed to update delivery stage' } },
@@ -104,9 +95,9 @@ export async function DELETE(
     const { id } = await params;
 
     // Check Master Stages catalog first
-    const masterStage = dataStore.getMasterStageById(id);
+    const masterStage = await dataStore.getMasterStageById(id);
     if (masterStage) {
-      const deletedMaster = dataStore.deleteMasterStage(masterStage.id);
+      const deletedMaster = await dataStore.deleteMasterStage(masterStage.id);
       if (deletedMaster) {
         return NextResponse.json({
           success: true,
@@ -116,22 +107,15 @@ export async function DELETE(
     }
 
     // Otherwise check Story stages
-    let targetStoryId: string | null = null;
-    for (const story of dataStore.stories) {
-      if (story.stages?.some((s) => s.id === id)) {
-        targetStoryId = story.id;
-        break;
-      }
-    }
-
-    if (!targetStoryId) {
+    const match = await dataStore.getStoryByStageId(id);
+    if (!match) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Stage not found' } },
         { status: 404 }
       );
     }
 
-    const deleted = dataStore.deleteStage(targetStoryId, id);
+    const deleted = await dataStore.deleteStage(match.story.id, id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Failed to delete stage' } },

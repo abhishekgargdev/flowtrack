@@ -3,7 +3,7 @@ import { dataStore } from '@/lib/db/data-store';
 
 export async function GET() {
   try {
-    const tasks = dataStore.getQuickTasks();
+    const tasks = await dataStore.getQuickTasks();
     return NextResponse.json({ success: true, data: tasks });
   } catch (error) {
     return NextResponse.json(
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    const task = dataStore.createQuickTask(body);
+    const task = await dataStore.createQuickTask(body);
     return NextResponse.json(
       { success: true, data: task, message: `Quick Task ${task.taskId} created successfully` },
       { status: 201 }

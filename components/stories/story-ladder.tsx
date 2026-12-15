@@ -96,7 +96,7 @@ export function StoryLadder({
   // Child Stage creation form state
   const [showAddSubStage, setShowAddSubStage] = useState(false);
   const [newSubStageName, setNewSubStageName] = useState('');
-  const [newSubStageAssignee, setNewSubStageAssignee] = useState('Abhishek Garg');
+  const [newSubStageAssignee, setNewSubStageAssignee] = useState('');
   const [newSubStagePlannedStart, setNewSubStagePlannedStart] = useState(getTodayString);
   const [newSubStagePlannedEnd, setNewSubStagePlannedEnd] = useState(getTodayString);
 
@@ -277,8 +277,8 @@ export function StoryLadder({
       name: newSubStageName.trim(),
       order: subStages.length + 1,
       status: 'IN_PROGRESS',
-      assignedTo: 'person-1',
-      assignedToName: newSubStageAssignee.trim() || 'Abhishek Garg',
+      assignedTo: '',
+      assignedToName: newSubStageAssignee.trim() || 'Unassigned',
       plannedStart: newSubStagePlannedStart,
       plannedEnd: newSubStagePlannedEnd,
       actualStart: getTodayString(),
@@ -373,8 +373,8 @@ export function StoryLadder({
       name: name.trim(),
       order: subStages.length + 1,
       status: 'IN_PROGRESS',
-      assignedTo: 'person-1',
-      assignedToName: stage.assignedToName || stage.ownerName || 'Abhishek Garg',
+      assignedTo: stage.assignedTo || '',
+      assignedToName: stage.assignedToName || stage.ownerName || 'Unassigned',
       plannedStart: stage.plannedStart || getTodayString(),
       plannedEnd: stage.plannedEnd || getTodayString(),
       actualStart: getTodayString(),
@@ -437,7 +437,7 @@ export function StoryLadder({
     setEditBranch(stage.branch || defaultBranch || `feature/${storyNumber.toLowerCase()}`);
     setEditPrNumber(stage.prNumber || '');
     setEditPrUrl(stage.prUrl || '');
-    setEditAssignedTo(stage.assignedToName || stage.ownerName || 'Abhishek Garg');
+    setEditAssignedTo(stage.assignedToName || stage.ownerName || '');
   };
 
   // Save Edit Stage
@@ -492,7 +492,7 @@ export function StoryLadder({
           code: newPlanStageCode.trim() || undefined,
           teamColor: newPlanStageTeam,
           environment: newPlanStageEnv,
-          ownerName: 'Abhishek Garg',
+          ownerName: 'Unassigned',
           branch: defaultBranch || `feature/${storyNumber.toLowerCase()}`,
         }),
       });
@@ -797,7 +797,7 @@ export function StoryLadder({
                         <div>
                           <span className="text-muted-color block text-[10px] uppercase font-bold">Assigned Owner</span>
                           <span className="font-medium text-primary-color truncate block">
-                            {stage.assignedToName || stage.ownerName || 'Abhishek Garg'}
+                            {stage.assignedToName || stage.ownerName || 'Unassigned'}
                           </span>
                         </div>
                         <div>
@@ -1019,7 +1019,7 @@ export function StoryLadder({
                                         {sub.order}. {sub.name}
                                       </span>
                                       <span className="text-[10px] text-muted-color block truncate">
-                                        {sub.assignedToName || 'Abhishek Garg'} · {sub.plannedStart}
+                                        {sub.assignedToName || 'Unassigned'} · {sub.plannedStart}
                                       </span>
                                     </div>
                                   </div>
@@ -1483,7 +1483,7 @@ export function StoryLadder({
                               {sub.order}. {sub.name}
                             </span>
                             <div className="flex flex-wrap items-center gap-2 text-[10px] text-muted-color">
-                              <span>Assigned: {sub.assignedToName || 'Abhishek Garg'}</span>
+                              <span>Assigned: {sub.assignedToName || 'Unassigned'}</span>
                               <span>·</span>
                               <span>
                                 {sub.plannedStart} → {sub.plannedEnd}

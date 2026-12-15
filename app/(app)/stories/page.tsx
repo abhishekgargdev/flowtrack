@@ -73,7 +73,7 @@ export default function StoriesPage() {
   const [addChildModalParent, setAddChildModalParent] = useState<UserStory | null>(null);
   const [childStageName, setChildStageName] = useState('Development');
   const [childCustomTitle, setChildCustomTitle] = useState('');
-  const [childAssignedToName, setChildAssignedToName] = useState('Abhishek Garg');
+  const [childAssignedToName, setChildAssignedToName] = useState('');
   const [childPlannedStart, setChildPlannedStart] = useState('');
   const [childPlannedEnd, setChildPlannedEnd] = useState('');
   const [childActualStart, setChildActualStart] = useState('');
@@ -119,7 +119,7 @@ export default function StoriesPage() {
     setChildStageName(initialStage);
     const parentRootTitle = parentStory.rootParentTitle || parentStory.title;
     setChildCustomTitle(`${initialStage} _ ${parentRootTitle}`);
-    setChildAssignedToName(parentStory.assignedToName || 'Abhishek Garg');
+    setChildAssignedToName(parentStory.assignedToName || '');
     setChildPlannedStart(parentStory.plannedStart || new Date().toISOString().split('T')[0]);
     setChildPlannedEnd(parentStory.plannedEnd || new Date(Date.now() + 14 * 86400000).toISOString().split('T')[0]);
     setChildActualStart('');
@@ -159,10 +159,10 @@ export default function StoriesPage() {
         stageName: childStageName,
         gitBranch,
         storyBranch: gitBranch,
-        repository: addChildModalParent.repository || 'flowtrack-web',
-        assignedTo: 'person-1',
-        assignedToName: childAssignedToName.trim() || 'Abhishek Garg',
-        developedBy: childAssignedToName.trim() || 'Abhishek Garg',
+        repository: addChildModalParent.repository || '',
+        assignedTo: '',
+        assignedToName: childAssignedToName.trim() || 'Unassigned',
+        developedBy: childAssignedToName.trim() || 'Unassigned',
         plannedStart: childPlannedStart,
         plannedEnd: childPlannedEnd,
         actualStart: childActualStart || undefined,
@@ -554,7 +554,7 @@ export default function StoriesPage() {
                         <div>
                           <span className="text-muted-color text-[11px] block">Developed By / Assigned To</span>
                           <span className="font-semibold text-primary-color">
-                            {parent.assignedToName || parent.primaryOwnerName || 'Abhishek Garg'}
+                            {parent.assignedToName || parent.primaryOwnerName || 'Unassigned'}
                           </span>
                         </div>
                         <div>
@@ -633,7 +633,7 @@ export default function StoriesPage() {
 
                                         <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-color">
                                           <span>
-                                            Assigned: <strong className="text-secondary-color">{child.assignedToName || child.developedBy || 'Abhishek Garg'}</strong>
+                                            Assigned: <strong className="text-secondary-color">{child.assignedToName || child.developedBy || 'Unassigned'}</strong>
                                           </span>
                                           <span>·</span>
                                           <span className="font-mono">
@@ -709,7 +709,7 @@ export default function StoriesPage() {
                                             </Link>
 
                                             <div className="text-[11px] text-muted-color flex items-center gap-2 font-mono">
-                                              <span>Developer: {sub.assignedToName || sub.developedBy || 'Sarah Chen'}</span>
+                                              <span>Developer: {sub.assignedToName || sub.developedBy || 'Unassigned'}</span>
                                               <span>·</span>
                                               <span>{sub.plannedStart} → {sub.plannedEnd}</span>
                                             </div>
@@ -830,7 +830,7 @@ export default function StoriesPage() {
                         <div className="flex items-center gap-1.5">
                           <User className="w-3.5 h-3.5 text-muted-color shrink-0" />
                           <span className="font-medium text-primary-color">
-                            {story.assignedToName || story.developedBy || story.primaryOwnerName || 'Abhishek Garg'}
+                            {story.assignedToName || story.developedBy || story.primaryOwnerName || 'Unassigned'}
                           </span>
                         </div>
                       </td>
@@ -998,7 +998,7 @@ export default function StoriesPage() {
                     <div className="space-y-1 pt-1 border-t border-subtle text-xs">
                       <div className="flex items-center justify-between text-muted-color">
                         <span>Developed By:</span>
-                        <strong className="text-primary-color">{story.assignedToName || story.developedBy || 'Abhishek Garg'}</strong>
+                        <strong className="text-primary-color">{story.assignedToName || story.developedBy || 'Unassigned'}</strong>
                       </div>
                       <div className="flex items-center justify-between text-muted-color font-mono text-[11px]">
                         <span>Schedule:</span>

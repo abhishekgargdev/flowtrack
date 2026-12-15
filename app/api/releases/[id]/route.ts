@@ -7,7 +7,7 @@ export async function GET(
 ) {
   try {
     const { id } = await params;
-    const release = dataStore.getReleaseById(id);
+    const release = await dataStore.getReleaseById(id);
     if (!release) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
@@ -30,7 +30,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await req.json();
-    const updated = dataStore.updateRelease(id, body);
+    const updated = await dataStore.updateRelease(id, body);
     if (!updated) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
@@ -58,7 +58,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const deleted = dataStore.deleteRelease(id);
+    const deleted = await dataStore.deleteRelease(id);
     if (!deleted) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Release not found' } },
