@@ -2,5 +2,5 @@
   "name": "FlowTrack",
   "description": "Personal software delivery command center tracking User Story, Stage, Ticket, Code, Environment, UAT, Production, and Go Live.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

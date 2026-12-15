@@ -162,10 +162,6 @@ npm run start
 
 Complete system documentation is available in the `/docs` directory:
 - [Product Overview](/docs/product-overview.md)
-- [Application Architecture](/docs/application-architecture.md)
-- [Database Schema](/docs/database-schema.md)
-- [API Specification](/docs/api-specification.md)
-- [Calculations & Business Logic](/docs/calculations.md)
 - [Functional Teams Guide](/docs/functional-teams.md)
 - [Daily Task Planner Guide](/docs/daily-tasks.md)
 - [Theme Engine](/docs/themes.md)

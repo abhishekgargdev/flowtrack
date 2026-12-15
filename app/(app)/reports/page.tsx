@@ -6,6 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export default function ReportsPage() {
   const reports = dataStore.getReportsData();
+  const maxStageCount = Math.max(1, ...reports.stageDistribution.map((s) => s.count));
 
   return (
     <div className="space-y-6">
@@ -66,7 +67,7 @@ export default function ReportsPage() {
                 <div className="w-full h-2 rounded-full bg-surface-subtle overflow-hidden">
                   <div
                     className="h-full bg-brand rounded-full"
-                    style={{ width: `${(item.count / 3) * 100}%` }}
+                    style={{ width: `${Math.min(100, (item.count / maxStageCount) * 100)}%` }}
                   />
                 </div>
               </div>
